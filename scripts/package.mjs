@@ -16,3 +16,6 @@ try {
 execFileSync('npm', ['pack', '--cache', path.resolve('.cache/npm'), '--pack-destination', path.resolve('release', version)], {
   cwd: path.resolve('packages/agent-core'), stdio: 'inherit', shell: process.platform === 'win32',
 });
+execFileSync('npm', ['pack', '--cache', path.resolve('.cache/npm'), '--pack-destination', path.resolve('release', version)], {
+  cwd: path.resolve('packages/knowledge-core'), stdio: 'inherit', shell: process.platform === 'win32',
+});

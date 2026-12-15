@@ -701,6 +701,18 @@ export class Runtime extends EventEmitter {
         return true;
       }
       case 'knowledge.preview': return this.knowledge.search([uuid(action.libraryId)],action.query.slice(0,1000),action.depth,'',AbortSignal.timeout(120000),action.mode,action.maxHops===2?2:1);
+      case 'knowledge.tracePreview': {
+        const session = this.session(action.sessionId);
+        const record = session.knowledgeSearches?.find(item => item.id === action.searchId);
+        const hasRun = record && session.messages.some(message => message.runId === record.runId);
+        if (!record || !hasRun || !record.hits.every(hit => session.knowledgeIds?.includes(hit.libraryId))) {
+          throw new Error('检索记录已失效，或资料不属于当前会话。');
+        }
+        this.view.knowledgePreview = { sessionId:session.id, searchId:record.id, at:Date.now() };
+        this.state.settings.layout = { leftCollapsed:false, ...this.state.settings.layout, rightCollapsed:false };
+        this.changed();
+        return true;
+      }
       case 'knowledge.openSource': {
         const ids = action.sessionId ? this.session(action.sessionId).knowledgeIds ?? [] : action.libraryId ? [uuid(action.libraryId)] : [];
         const source = await this.knowledge.sourceFile(ids,uuid(action.chunkId));

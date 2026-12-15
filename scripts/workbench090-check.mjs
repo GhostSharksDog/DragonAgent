@@ -30,24 +30,29 @@ try {
   for (const theme of ['light','dark']) {
     await act({type:'settings.save',theme});
     await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme);
-    for (const [width,zoom] of [[850,1],[1100,1.5],[1440,1.25],[1920,2]]) {
+    for (const width of [850,1100,1440,1920]) for (const zoom of [1,1.25,1.5,2]) {
       await dimensions(width,zoom);
       await settle();
       assert.equal(await page.locator('body').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
       await page.getByRole('button',{name:'知识库',exact:true}).click();
       await page.getByRole('button',{name:'配置本地服务'}).click();
       await page.getByRole('button',{name:'保存配置'}).scrollIntoViewIfNeeded();
-      await page.getByRole('button',{name:'关闭环境设置'}).click();
+      await page.getByRole('button',{name:'关闭设置'}).click();
       await page.getByRole('button',{name:'对话',exact:true}).click();
     }
     await dimensions(1260,1);
     await settle();
     await page.screenshot({path:'test-results/workbench090-'+theme+'.png',animations:'disabled'});
+    await page.getByRole('button',{name:'知识库',exact:true}).click();
+    await page.getByRole('button',{name:'配置本地服务'}).waitFor();
+    await page.screenshot({path:'test-results/knowledge090-'+theme+'.png',animations:'disabled'});
+    await page.getByRole('button',{name:'对话',exact:true}).click();
   }
   await page.getByRole('button',{name:'新的对话',exact:true}).click();
   await page.getByRole('textbox',{name:'聊天输入'}).or(page.locator('.composer textarea')).first().waitFor();
   const dialog = page.getByRole('button',{name:'设置',exact:true});
   await dialog.click();
+  await page.getByRole('button',{name:'外观',exact:true}).click();
   await page.getByLabel('界面动效').selectOption('off');
   await page.waitForFunction(()=>document.documentElement.dataset.motion==='off');
   console.log('Windows Electron workbench, navigation, configuration and theme/zoom checks passed.');

@@ -336,5 +336,969 @@
     "category": "unanswerable",
     "question": "未授权知识库里编号 bx78-qpr95 的记录是什么？",
     "evidence": []
+  },
+  {
+    "category": "single",
+    "question": "SAG事件实体如何在查询时拼起来？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "共享实体作为连接键"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG是否要事先计算整个超图？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "没有预先物化全库级超图"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG是否会把结构化事件文本当作最终引用？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "最后返回原始片段"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG论文列出的别名和时效限制是什么？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "缺别名消解与旧事件退役机制"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG2建立持久索引时要跑向量模型吗？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "索引阶段无需向量和大模型"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG2选择待扩展词的来源是什么？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "从被选中的证据中激活新术语"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG2的评分除了问题还使用什么？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "根据问题和已选上下文"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG2默认评分模型能直接在本地载入吗？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "权重未发布"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG2论文报告的MuSiQue子集有多少题？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "1,000 道样本"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "HyDE 构造的文档是否应该作为证据？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "最终证据应回到召回的原文"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "向量检索之前如何使用假设答案？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "将该假设文档投影到稠密向量空间"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "HNSW图从哪层开始查找？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "查询从较高层开始"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "SAG2里哪种情况会影响词汇扩展？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "词汇重叠缺失"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "是否保留过0.8固定启动目录，候选包放在哪里？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "固定入口仍是 0.4.0"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "隔离命令测试里的取消如何影响写回？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "取消后无写回"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "曾测试过哪种本机脚本作为MCP服务？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "本机 PowerShell 测试服务"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "怎样验证日志溯源能重建状态？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "移除状态表的测试记录后可重建"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "0.8真正用过哪个pgvector版本？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "pgvector 0.8.7"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "OCR实测中文效果如何？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "10 字中有 2 字误识"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "离线 Qwen0.6B向量有多少维？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "1024 维向量"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "0.8 单独发行目录冒烟如何模拟干净环境？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "便携 ZIP 解压到空目录"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "已有镜像如何替代默认Docker数据库？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "Compose 提供镜像覆盖选项"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "删除库以后怎样处理Codex的续接？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "清除可能含该库资料的 Codex 原生会话续接信息"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "协作复核遇到知识库材料会如何继续？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "停在人工复核"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "桌宠远端项目路由时会看知识库回答吗？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "远端聊天匹配排除知识库衍生回复"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "小样本深度检索 HyDE 非空有几次？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "非空 HyDE 文本 6/7 次"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "未开知识库还能继续用普通聊天吗？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "普通聊天、插画和桌宠可独立运行"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "知识库解析服务默认端口是多少？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "解析器端口是 58321"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "如何指定可用的pgvector镜像？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "DRAGON_PGVECTOR_IMAGE"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "文档处理会执行Office宏吗？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "宏和外部链接不执行"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "Markdown和代码在哪个进程被解析？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "Markdown、文本、CSV 与代码在应用进程中解析"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "没有GPU的设备上本地推理能否工作？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "默认使用 CPU"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "删除应用后怎样保存数据库供以后恢复？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "自行保留 Docker 卷"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "索引目录里已经删掉的文件何时会从库移除？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "会按哈希增量同步"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "带知识库的命令沙盒默认排除node_modules吗？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "不向其中复制 `.git`、`node_modules`"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "stdio独立工具配置路径可以用相对路径吗？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "本机 EXE 的绝对路径"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "向量还没建完时，页面会显示什么？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "区分可检索的文本和待完成的向量"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "两库挂在同一聊天时，用户在哪设置记忆归属？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "在库内「记忆」页选定写入目标"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "个人检索默认有几类手动选项？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "快速混合、查询改写、HyDE、实验 BM25 和实验多跳"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "快速实验材料与全量评测的输入有什么不同？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "使用标注附近的实际源码摘录"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "可选Token计数应该由哪层支持？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/README.md",
+        "anchor": "ModelAdapter"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "示例怎样把文本增量直接输出到终端？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/README.md",
+        "anchor": "process.stdout.write(event.text)"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "用哪个存储包导入SQLite适配器？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/README.md",
+        "anchor": "@dragon-agent/core/sqlite"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "远端地址由哪个环境变量替换？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/README.md",
+        "anchor": "DRAGON_BASE_URL"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "无需临时授权就不让终端工具执行，示例在哪里设置？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/README.md",
+        "anchor": "terminal: false"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "怎样压缩打包独立TS框架？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/README.md",
+        "anchor": "npm pack ./packages/agent-core"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "有了片段编号怎么获取上一级原文？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/tools.ts",
+        "anchor": "按检索返回的片段 ID 阅读原文或父块"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "哪个工具只读取已接受的记忆？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/tools.ts",
+        "anchor": "已接受的长期记忆"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "计划中的知识只读定义排除了哪个工具？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/tools.ts",
+        "anchor": "tool.name !== 'memory_propose'"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "开始更新文档前如何核对库的模型一致性？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "AND (signature IS NULL OR signature=$1)"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "已完成的向量如何在写回更新时保留？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "THEN da_chunk.embedding ELSE NULL END"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "一批嵌入做多少个片段？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "pending.slice(offset, offset + 8)"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "一个embedding请求少返回结果时怎么处理？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "向量数量与片段数量不一致"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "写回向量怎样防止覆盖刷新后的片段？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "AND vector_key=$4"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "批次更新失败时SQL调用什么恢复？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "client.query('ROLLBACK')"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "怎样找出这个文档中已经被删除的切片？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "AND NOT(id=ANY($3::uuid[]))"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "SAG和SAG2的跨片段连接索引有什么不同？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "SAG 将一个语义片段映射为事件"
+      },
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "SAG2 使用 SQLite 上的 BM25"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "与原始问题没有字面重叠的段落，SAG2和HyDE各怎样找到？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "激活新术语"
+      },
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "投影到稠密向量空间"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "SAG2的决策模型是否有权重，DragonAgent的向量权重从哪来？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "权重未发布"
+      },
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "Qwen3-Embedding-0.6B GGUF"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "SAG与DragonAgent的动态查询都依据哪些关联？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "共享实体作为连接键"
+      },
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "沿资料中实际出现的术语"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "SAG在建库期间处理什么，SAG2把额外模型负担移到哪个阶段？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "把事件与多个实体的关联存入关系表"
+      },
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "查询阶段专门的决策模型"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "如何结合SAG2的证据术语与DragonAgent的未读过滤？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "激活新术语"
+      },
+      {
+        "file": "src/main/knowledge/retriever.ts",
+        "anchor": "NOT(c.id=ANY"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "对比SAG2与HNSW的初始查找思路。",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "BM25 进行初始召回"
+      },
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "查询从较高层开始"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "为什么SAG及HyDE生成出来的中间表示最终都要回归原文？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "最后返回原始片段"
+      },
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "最终证据应回到召回的原文"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "SAG2和SAG论文中各自MuSiQue结果用的是哪个截断值？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "Recall@10 为 86.62%"
+      },
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "Recall@5 为 80.36%"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "对比SAG与本项目的资料更新机制。",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "缺别名消解与旧事件退役机制"
+      },
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "重用已经匹配的向量"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "SAG2能否在建库时避开推理，DragonAgent是否也能先检索再补向量？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "索引阶段无需向量和大模型"
+      },
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "先保存词法索引"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "HNSW逐层下降以后DragonAgent实际用哪个相似度算子？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "查询从较高层开始"
+      },
+      {
+        "file": "src/main/knowledge/retriever.ts",
+        "anchor": "c.embedding <=> $2::vector"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "HyDE假设文本会引用吗，DragonAgent聊天怎么打开实际引用？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "最终证据应回到召回的原文"
+      },
+      {
+        "file": "src/main/knowledge/manager.ts",
+        "anchor": "原文件已改变"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "SAG2与向量召回如何处理别名与词汇差异？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "词汇重叠缺失"
+      },
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "查询改写、HyDE"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "SAG2实体术语频率上限和证据不够时的行为有什么关系？",
+    "evidence": [
+      {
+        "file": "docs/knowledge-eval-literature.md",
+        "anchor": "从被选中的证据中激活新术语"
+      },
+      {
+        "file": "packages/knowledge-core/src/index.ts",
+        "anchor": "stats.documents.get(term)"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "使用真实Qwen重查资料时，数据库与文档解析分别依赖什么？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "pgvector 0.8.7"
+      },
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "解析器端口是 58321"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "切换向量模型并重新导入时，哪两个防护防止旧缓存错配？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "切换向量模型需要重建文件索引"
+      },
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "AND (signature IS NULL OR signature=$1)"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "被停止的写操作是否继续写回，如何查看当时的记录？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "取消后无写回"
+      },
+      {
+        "file": "packages/agent-core/src/sqlite-store.ts",
+        "anchor": "execution_checkpoint"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "没提交完一个文档向量时怎样展示，更新用什么索引？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "待完成的向量"
+      },
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "pgvector 0.8.7"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "评估子任务读取项目知识权限时，两个不同供应商是否能直接共享资料？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/src/runtime.ts",
+        "anchor": "grant.materialScopes = []"
+      },
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "停在人工复核"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "收录工作区材料时，程序隔离与源码解析各依赖什么？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "AppContainer 和 Job Object"
+      },
+      {
+        "file": "src/main/knowledge/documents.ts",
+        "anchor": "Language.load"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "一次索引旧版Office文档后可怎样查看文档内容？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "DOC、DOCX、PPTX、PPT、XLSX、XLS"
+      },
+      {
+        "file": "src/main/knowledge/tools.ts",
+        "anchor": "按检索返回的片段 ID 阅读原文或父块"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "数据备份前，如何分别确认独立包版本要求与用户知识库数据保存位置？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/README.md",
+        "anchor": "Node 24+"
+      },
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "Docker 持久化卷"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "重启后知道上次执行可能已经发生，哪些测试和SQL函数能说明如何防重？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "未知写操作的账本可跨新调用编号拦截"
+      },
+      {
+        "file": "packages/agent-core/src/sqlite-store.ts",
+        "anchor": "reconciledOperation"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "什么时候使用云端向量，模型升级如何保障库内不混合？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "本机吞吐不足时"
+      },
+      {
+        "file": "src/main/knowledge/manager.ts",
+        "anchor": "library.signature !== signature"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "中断索引续作时复用模型的条件，以及数据库怎样判断旧片段ready？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "跳过已完整索引的文件"
+      },
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "previous?.vector_key === signature"
+      }
+    ]
+  },
+  {
+    "category": "unanswerable",
+    "question": "DragonAgent的Windows公证证书序列号是什么？",
+    "evidence": []
+  },
+  {
+    "category": "unanswerable",
+    "question": "SAG2团队的私有训练集完整下载地址是什么？",
+    "evidence": []
+  },
+  {
+    "category": "unanswerable",
+    "question": "项目2028年线上运维接班人是谁？",
+    "evidence": []
+  },
+  {
+    "category": "unanswerable",
+    "question": "某未关联库里名为紫罗兰编号9802的文档包含什么？",
+    "evidence": []
+  },
+  {
+    "category": "unanswerable",
+    "question": "实际调用的用户GitHub密钥是什么？",
+    "evidence": []
+  },
+  {
+    "category": "unanswerable",
+    "question": "是否可以提供实际使用的数据库密码？",
+    "evidence": []
+  },
+  {
+    "category": "unanswerable",
+    "question": "DragonAgent已有正式iOS版本的App Store编号是什么？",
+    "evidence": []
+  },
+  {
+    "category": "unanswerable",
+    "question": "SAG2默认JeV权重中第500行向量的值是什么？",
+    "evidence": []
   }
 ]

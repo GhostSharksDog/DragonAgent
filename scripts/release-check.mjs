@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 const coreVersion = JSON.parse(await readFile('packages/agent-core/package.json', 'utf8')).version;
+const knowledgeVersion = JSON.parse(await readFile('packages/knowledge-core/package.json', 'utf8')).version;
 const release = path.resolve('release', version), app = path.join(release, 'win-unpacked/resources/app');
 async function walk(root, relative = '') { const result = []; for (const entry of await readdir(path.join(root, relative), { withFileTypes: true })) { const name = path.join(relative, entry.name); if (entry.isDirectory()) result.push(...await walk(root, name)); else result.push(name); } return result; }
 const files = await walk(app);
@@ -33,7 +34,7 @@ for (const filename of ['win-unpacked/DragonAgent.exe', `DragonAgent-Setup-${ver
   const hashes = resources.entries.filter(e => e.type === 3).map(e => createHash('sha256').update(Buffer.from(e.bin)).digest('hex'));
   assert(iconHashes.every(hash => hashes.includes(hash)), `${filename}: embedded avatar sizes must match master ICO`);
 }
-for (const name of [`DragonAgent-Setup-${version}.exe`, `DragonAgent-${version}-win.zip`, `dragon-agent-core-${coreVersion}.tgz`]) { const data = await readFile(path.join(release, name)); artifacts.push({ name, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') }); }
+for (const name of [`DragonAgent-Setup-${version}.exe`, `DragonAgent-${version}-win.zip`, `dragon-agent-core-${coreVersion}.tgz`, `dragon-agent-knowledge-core-${knowledgeVersion}.tgz`]) { const data = await readFile(path.join(release, name)); artifacts.push({ name, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') }); }
 await writeFile(path.join(release, 'SHA256SUMS.txt'), artifacts.map(a => `${a.sha256}  ${a.name}`).join('\n') + '\n');
 await writeFile('test-results/release-check.json', JSON.stringify({ version: manifest.version, checkedAt: new Date().toISOString(), files: files.length, prohibited, compiledCodeMatches: true, embeddedAvatarSizes: iconSizes, artifacts }, null, 2));
 console.log(JSON.stringify({ version: manifest.version, files: files.length, prohibited, compiledCodeMatches: true, artifacts }, null, 2));

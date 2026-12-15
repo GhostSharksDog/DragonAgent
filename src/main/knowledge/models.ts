@@ -8,18 +8,20 @@ import path from 'node:path';
 import { ExecutionGate } from '../../../packages/agent-core/src';
 import type { KnowledgeSettings } from '../../shared/knowledge';
 
+type ModelUse = 'embedding' | 'assistant' | 'reranker';
+
 export class LocalKnowledgeModels {
   private gate = new ExecutionGate();
   private child?: ChildProcess;
-  private running?: { mode: 'embedding' | 'assistant'; location: string; key: string; signature: string };
+  private running?: { mode: ModelUse; location: string; key: string; signature: string };
   private retire?: ReturnType<typeof setTimeout>;
   constructor(private readonly settings: () => KnowledgeSettings) {}
 
-  private async start(mode: 'embedding' | 'assistant', signal: AbortSignal) {
+  private async start(mode: ModelUse, signal: AbortSignal) {
     const settings = this.settings();
-    const file = mode === 'embedding' ? settings.embeddingPath : settings.assistantPath;
+    const file = mode === 'embedding' ? settings.embeddingPath : mode === 'reranker' ? settings.rerankerPath : settings.assistantPath;
     if (!file || !settings.llamaPath || !path.isAbsolute(settings.llamaPath) || !path.isAbsolute(file) || !/\.gguf$/i.test(file)) {
-      throw new Error(mode === 'embedding' ? '请填写 llama.cpp 与本地 Embedding GGUF 的绝对路径。' : '请填写本地小模型 GGUF 的绝对路径。');
+      throw new Error('请填写 llama.cpp 和相应本地 GGUF 模型的绝对路径。');
     }
     const signature = JSON.stringify([settings.llamaPath, file]);
     if (this.running?.mode === mode && this.running.signature === signature && this.child?.exitCode === null) return this.running;
@@ -36,7 +38,7 @@ export class LocalKnowledgeModels {
     const child = spawn(settings.llamaPath, [
       '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '--model', file,
       '--ctx-size', '4096', '--parallel', '1', '--threads', '4', '--n-gpu-layers', '0',
-      ...(mode === 'embedding' ? ['--embeddings', '--pooling', 'last'] : []),
+      ...(mode === 'embedding' ? ['--embeddings', '--pooling', 'last'] : mode === 'reranker' ? ['--reranking','--pooling','rank'] : []),
     ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     this.child = child;
     let diagnostic = '';
@@ -61,7 +63,7 @@ export class LocalKnowledgeModels {
     }
   }
 
-  private async request(mode: 'embedding' | 'assistant', route: string, body: object, signal: AbortSignal) {
+  private async request(mode: ModelUse, route: string, body: object, signal: AbortSignal) {
     return this.gate.execute(signal, async () => {
       clearTimeout(this.retire);
       const server = await this.start(mode, signal);
@@ -97,6 +99,16 @@ export class LocalKnowledgeModels {
     return String(result.choices?.[0]?.message?.content ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
   }
 
+  async rerank(query: string, documents: string[], signal: AbortSignal): Promise<number[]> {
+    const result = await this.request('reranker','/v1/rerank',{ query, documents, top_n:documents.length },signal);
+    if (!Array.isArray(result.results) || result.results.length !== documents.length) throw new Error('重排服务返回的候选数量不正确。');
+    const scores: { index: number; relevance_score: number }[] = result.results;
+    if (scores.some(item => !Number.isInteger(item.index) || item.index < 0 || item.index >= documents.length || !Number.isFinite(item.relevance_score))) {
+      throw new Error('重排服务返回了无效的候选或分数。');
+    }
+    return scores.sort((a,b) => b.relevance_score - a.relevance_score || a.index - b.index).map(item => item.index);
+  }
+
   async stop() {
     clearTimeout(this.retire);
     const child = this.child;
@@ -110,4 +122,4 @@ export class LocalKnowledgeModels {
   }
 }
 
-export type KnowledgeInference = Pick<LocalKnowledgeModels, 'embed' | 'generate' | 'stop'>;
+export type KnowledgeInference = Pick<LocalKnowledgeModels, 'embed' | 'generate' | 'stop'> & Partial<Pick<LocalKnowledgeModels,'rerank'>>;

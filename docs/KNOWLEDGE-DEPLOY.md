@@ -23,6 +23,8 @@ docker compose -f deploy/knowledge/compose.yaml up -d --build
 - [Qwen3-Embedding-0.6B GGUF](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF)
 - [Qwen3-1.7B GGUF](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF)
 
+深度和多跳检索可选用兼容 llama.cpp 排序池化的 GGUF 权重。在环境设置填写本地重排路径后，应用只向本机 llama-server 的重排接口提交最多 16 个候选。重排超时或配置错误时会展示原因，并继续使用规则排序。可参考 [Qwen3-Reranker 模型卡](https://huggingface.co/Qwen/Qwen3-Reranker-0.6B) 与 [llama.cpp 重排接口](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-reranking-rerank-documents-according-to-a-given-query)。
+
 需要百炼向量时，在应用内加密保存密钥，然后显式创建使用百炼的知识库。文档片段和查询会发给百炼。云端聊天读取检索结果需要另行授权。
 
 建议先使用本地 Qwen，便于离线导入私有资料，也无需承担逐片段的 API 费用。索引量较大且本机吞吐不足时，可以新建百炼向量库，单独切换索引来源。同一个库沿用建库时的向量模型，切换向量模型需要重建文件索引。

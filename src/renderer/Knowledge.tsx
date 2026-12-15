@@ -1,6 +1,8 @@
+import { EvidencePath } from './KnowledgeEvidence';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileMark } from './Brand';
 import { Icon } from './Icons';
+import { SettingsDrawer } from './SettingsDrawer';
 import type { Action, AgentSession, Snapshot } from '../shared/contracts';
 import type { AgentEvent } from '../../packages/agent-core/src/types';
 import { DEFAULT_KNOWLEDGE, type KnowledgeHit, type KnowledgeIndexStatus, type KnowledgeRetrievalTrace, type KnowledgeLibrary, type KnowledgeMemory, type KnowledgeSource } from '../shared/knowledge';
@@ -24,6 +26,7 @@ export function KnowledgePage({ state, session, act }: { state: Snapshot; sessio
   const [query, setQuery] = useState('');
   const [depth, setDepth] = useState<'fast'|'normal'|'deep'|'multihop'|'auto'>('fast');
   const [trace, setTrace] = useState<KnowledgeRetrievalTrace>();
+  const [maxHops, setMaxHops] = useState<1|2>(1);
   const [retrievalMode, setRetrievalMode] = useState<'hybrid'|'bm25'>('hybrid');
   const [hits, setHits] = useState<KnowledgeHit[]>([]);
   const [notice, setNotice] = useState('');
@@ -91,7 +94,7 @@ export function KnowledgePage({ state, session, act }: { state: Snapshot; sessio
     {service && !service.configured && !showEnvironment && <div className="knowledge-empty"><Icon name="database" size={34}/><strong>知识服务未启用</strong><button className="primary" onClick={() => setShowEnvironment(true)}>配置本地服务</button></div>}
     {error && <p role="alert" className="knowledge-error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {showEnvironment && <section className="knowledge-card"><div className="section-title"><h3>本地服务与模型</h3><button aria-label="关闭环境设置" onClick={() => setShowEnvironment(false)}><Icon name="close" size={17}/></button></div>
+    {showEnvironment && <SettingsDrawer title="本地服务与模型" close={() => setShowEnvironment(false)}><section className="knowledge-card">
       {service?.error && service.configured && <p role="status">{service.error}</p>}
       {service?.configured && !service.error && <p role="status">{service.parserReady ? 'PostgreSQL 与文档解析器已连接。' : 'PostgreSQL 已连接。Office 和 PDF 导入需要启动文档解析器。'}</p>}
       <form className="knowledge-form" onSubmit={event => {
@@ -110,10 +113,11 @@ export function KnowledgePage({ state, session, act }: { state: Snapshot; sessio
         <label>llama-server.exe<input value={settings.llamaPath} onChange={event => setSettings({ ...settings, llamaPath: event.target.value })}/></label>
         <label>Qwen3-Embedding GGUF<input value={settings.embeddingPath} onChange={event => setSettings({ ...settings, embeddingPath: event.target.value })}/></label>
         <label>Qwen3-1.7B GGUF<input value={settings.assistantPath} onChange={event => setSettings({ ...settings, assistantPath: event.target.value })}/></label>
+        <label>本地重排 GGUF（可选）<input value={settings.rerankerPath ?? ""} onChange={event => setSettings({ ...settings, rerankerPath: event.target.value })}/></label>
         <label>百炼密钥（可选）<input type="password" value={key} onChange={event => setKey(event.target.value)} autoComplete="new-password" placeholder="留空保留原值"/></label>
-        <button disabled={busy}>保存配置</button>
+        <button className="primary" disabled={busy}>保存配置</button>
       </form>
-    </section>}
+    </section></SettingsDrawer>}
     {service?.configured && !service.error && <>
       {showCreate && !selected && <form className="knowledge-card knowledge-row" onSubmit={event => {
         event.preventDefault();
@@ -171,7 +175,7 @@ export function KnowledgePage({ state, session, act }: { state: Snapshot; sessio
         {tab==="search" && <form className="knowledge-card" onSubmit={event => {
           event.preventDefault();
           void apply(async () => {
-            const result = await act({ type: 'knowledge.preview', libraryId, query, depth, mode: retrievalMode }) as { hits: KnowledgeHit[]; notice?: string; trace: KnowledgeRetrievalTrace } | undefined;
+            const result = await act({ type: 'knowledge.preview', libraryId, query, depth, mode: retrievalMode, maxHops }) as { hits: KnowledgeHit[]; notice?: string; trace: KnowledgeRetrievalTrace } | undefined;
             if (!result) return undefined;
             setHits(result.hits); setTrace(result.trace);
             if (result.notice) setNotice(result.notice);
@@ -185,9 +189,10 @@ export function KnowledgePage({ state, session, act }: { state: Snapshot; sessio
               <option value="fast">快速</option><option value="normal">改写与扩展</option><option value="deep">深度检索</option><option value="multihop">多跳检索（实验）</option><option value="auto">自动</option>
             </select>
             <select aria-label="召回方式" value={retrievalMode} onChange={event => setRetrievalMode(event.target.value as typeof retrievalMode)}><option value="hybrid">混合</option><option value="bm25">BM25</option></select>
+            {depth === "multihop" && <select aria-label="多跳轮数" value={maxHops} onChange={event => setMaxHops(event.target.value === "2" ? 2 : 1)}><option value={1}>一轮扩展</option><option value={2}>两轮扩展</option></select>}
             <button className="primary" disabled={busy}><Icon name="search" size={17}/>检索</button>
           </div>
-          {trace && <p role="status">{hits.length} 个片段 · {trace.stageMs.recall + trace.stageMs.rewrite + trace.stageMs.expansion} ms</p>}
+          {trace && <p role="status">{hits.length} 个片段 · {trace.stageMs.recall + trace.stageMs.rewrite + trace.stageMs.expansion + (trace.stageMs.rerank ?? 0)} ms</p>}
           {hits.map(hit => <details className="knowledge-hit" key={hit.id}><summary><FileMark name={hit.label}/>{hit.label} · {hit.locator}</summary><p>{hit.text}</p>
             <button type="button" onClick={() => void apply(() => act({ type: 'knowledge.openSource', libraryId, chunkId: hit.id }))}>打开原文件</button>
           </details>)}
@@ -220,30 +225,6 @@ export function KnowledgePage({ state, session, act }: { state: Snapshot; sessio
         </section>}
         <details className="knowledge-library-options"><summary><Icon name="more" size={18}/>库管理</summary><button disabled={busy} onClick={() => { if (window.confirm('删除当前知识库及全部索引和记忆？')) void apply(async () => { if (await act({ type: 'knowledge.delete', libraryId }) !== true) return undefined; chooseLibrary(''); return true; }); }}>删除此知识库</button></details>
       </>}
-    </>}
-  </section>;
-}
-
-function EvidencePath({ hits, trace, open }: { hits: KnowledgeHit[]; trace?: KnowledgeRetrievalTrace; open(id: string): void }) {
-  const byId = new Map(hits.map(hit => [hit.id,hit]));
-  const links = trace?.links.filter(link => byId.has(link.from) && byId.has(link.to)) ?? [];
-  const stops: Record<KnowledgeRetrievalTrace['stop'],string> = {
-    complete: '检索完成', 'no-seeds': '没有初始证据', 'no-terms': '没有可用关联词',
-    'no-new-passages': '没有新增片段', limit: '达到扩展轮数上限', deadline: '达到扩展时间上限',
-  };
-  return <section className="knowledge-card">
-    <h3>证据路径</h3>
-    {!trace ? <p>先在检索页查询资料。</p> : <>
-      <p>{stops[trace.stop]} · {trace.rounds.length} 轮扩展</p>
-      {!links.length && <p>返回的片段中没有可展示的关联。</p>}
-      {links.map(link => <div className="evidence-link" key={link.from + ':' + link.to}>
-        <button onClick={() => open(link.from)} title={byId.get(link.from)?.locator}><FileMark name={byId.get(link.from)!.label} size={16}/>{byId.get(link.from)?.label}</button>
-        <span title="检索关联词"><Icon name="link" size={14}/> {link.term}</span>
-        <button onClick={() => open(link.to)} title={byId.get(link.to)?.locator}><FileMark name={byId.get(link.to)!.label} size={16}/>{byId.get(link.to)?.label}</button>
-      </div>)}
-      {!!trace.rounds.length && <details><summary>检索记录</summary>
-        {trace.rounds.map((round,index) => <p key={index}>第 {index+1} 轮查到 {round.examined} 个候选，新增 {round.added} 个片段 · {round.durationMs} ms<br/>{round.terms.join(' · ')}</p>)}
-      </details>}
     </>}
   </section>;
 }

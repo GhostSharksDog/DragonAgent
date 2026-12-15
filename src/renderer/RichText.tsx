@@ -1,7 +1,7 @@
 import { WebLink } from './WebLink';
 import {remarkEmphasis,copyProse} from './remark-emphasis';
 import {remarkCjkLink} from './remark-cjk-link';
-import React, { memo, useRef, useState } from 'react';
+import React, { isValidElement, memo, useLayoutEffect, useRef, useState } from 'react';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
 import type { Action, FileArtifact } from '../shared/contracts';
 import remarkGfm from 'remark-gfm';
@@ -19,7 +19,19 @@ export function CopyButton({ text, label = '复制', iconOnly=false, prose=false
 }
 function CodeBlock({ children }: { children?: React.ReactNode }) {
   const code = useRef<HTMLPreElement>(null);
-  return <div className="code-card"><div className="code-toolbar"><span>代码</span><CopyButton label="复制代码" text={() => code.current?.textContent ?? ''}/></div><pre ref={code}>{children}</pre></div>;
+  const [long, setLong] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const language = isValidElement<{className?:string}>(children)
+    ? children.props.className?.match(/\blanguage-([\w+-]+)/)?.[1] : undefined;
+  useLayoutEffect(() => {
+    const text = code.current?.textContent ?? '';
+    setLong(text.length > 2500 || text.split('\n').length > 22);
+  },[children]);
+  return <div className="code-card">
+    <div className="code-toolbar"><span><Icon name="code" size={15}/> {language || '代码'}</span><CopyButton label="复制代码" text={() => code.current?.textContent ?? ''}/></div>
+    <pre ref={code} data-collapsed={long && !expanded}>{children}</pre>
+    {long && <button className="plain code-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? '收起代码' : '展开代码'} <Icon name="chevron" size={14}/></button>}
+  </div>;
 }
 /** 快照会克隆 artifacts；只比较链接相关字段，避免同一批文件让历史 Markdown 反复解析。 */
 function sameFiles(a?: FileArtifact[], b?: FileArtifact[]) {

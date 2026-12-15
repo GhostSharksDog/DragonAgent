@@ -40,6 +40,19 @@
 .context-detail summary { cursor:pointer; list-style:none; }
 .context-details-panel { position:absolute; z-index:4; bottom:calc(100% + 9px); left:0; width:min(320px,68vw); padding:13px; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px #17161d28; }
 .context-details-panel p { white-space:normal; margin:6px 0 0; line-height:1.55; }
+.settings-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 17px; border-bottom:1px solid var(--line); padding-bottom:7px; }
+.settings-tabs button { display:inline-flex; align-items:center; gap:8px; border-color:transparent; background:transparent; }
+.settings-tabs button[aria-pressed=true] { color:var(--purple); background:var(--soft); font-weight:700; }
+.settings-page [hidden] { display:none; }
+.settings-drawer { position:fixed; inset:36px 0 0 auto; width:min(540px,100vw); max-width:none; height:calc(100dvh - 36px); max-height:none; margin:0; padding:0; color:var(--text); background:var(--panel); border:0; border-left:1px solid var(--line); box-shadow:0 8px 45px #17161d44; }
+.settings-drawer[open] { display:flex; flex-direction:column; animation:drawer-enter var(--panel-motion) ease-out; }
+.settings-drawer::backdrop { background:#17161d55; }
+.settings-drawer>header { display:flex; justify-content:space-between; align-items:center; padding:10px 17px; border-bottom:1px solid var(--line); }
+.settings-drawer>header h2 { margin:0; font-size:16px; }
+.settings-drawer>header button { width:36px; height:36px; }
+.settings-drawer-body { min-height:0; overflow:auto; padding:12px 17px; }
+.settings-drawer-body .editor { margin:0; }
+@keyframes drawer-enter { from { transform:translateX(25px); opacity:0; } to { transform:none; opacity:1; } }
 .app-shell .left-collapsed .nav-text { display:none; }
 .app-shell.left-collapsed .nav-text,.app-shell.left-collapsed .nav-chevron { display:none; }
 .app-shell.left-collapsed .sidebar .new-chat { justify-content:center; }
@@ -86,3 +99,4 @@
 }
 :root[data-motion=off] .app-shell *,:root[data-motion=light] .app-shell .dragon-mark *,:root[data-inactive=true] .dragon-mark * { animation:none !important; }
 :root[data-motion=off] .app-shell * { transition:none !important; }
+:root[data-motion=off] .settings-drawer { animation:none !important; }

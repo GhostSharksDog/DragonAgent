@@ -1,12 +1,12 @@
 import React from 'react';
-import { Archive, BookOpen, Code2, Database, FileText, GitBranch, History, Images, Menu, PanelRight, Presentation, Search, Sheet, Sun, Waves, Gem, Network, Plug, Ellipsis, Library, Image, Terminal, CircleCheck, ShieldCheck, Workflow } from 'lucide-react';
+import { Archive, BookOpen, Code2, Database, FileText, GitBranch, History, Images, Menu, PanelRight, Presentation, Search, Sheet, Sun, Waves, Gem, Network, Plug, Ellipsis, Library, Image, Terminal, CircleCheck, ShieldCheck, Workflow, ChartNoAxesColumn } from 'lucide-react';
 
 const standardIcons = {
   archive: Archive, book: BookOpen, code: Code2, database: Database, document: FileText, git: GitBranch,
   history: History, gallery: Images, menu: Menu, panel: PanelRight, slides: Presentation, search: Search,
   sheet: Sheet, sun: Sun, waves: Waves, gem: Gem, network: Network, plug: Plug, more: Ellipsis,
   library: Library, image: Image, terminal: Terminal, check: CircleCheck, verified: ShieldCheck,
-  workflow: Workflow, pdf: FileText,
+  workflow: Workflow, chart: ChartNoAxesColumn, pdf: FileText,
 };
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const Standard = standardIcons[name as keyof typeof standardIcons];

@@ -55,6 +55,28 @@ test('stream snapshot carries the changed message tail and preserves untouched s
   assert.deepEqual(applySnapshotPatch(after,diffSnapshot(after,removal)),removal);
 });
 
+test('an explicitly configured reranker can reorder cited passages and preserves the baseline on an invalid response', async () => {
+  const one: Passage = { id:'one', libraryId:'library', sourceId:'a', label:'a', locator:'L1', text:'original A' };
+  const two: Passage = { ...one, id:'two', sourceId:'b', label:'b', text:'original B' };
+  const pipeline = (ids: string[]) => new RetrievalPipeline({
+    tokenize:text => [text], bridgeTokens:()=>[],
+    rewrite:{ rewrite:async()=>({queries:[],hyde:''}) },
+    retriever:{
+      recall:async()=>[[one,two]], expand:async()=>[],
+      frequencies:async()=>({count:0,documents:new Map()}), parent:async hit=>hit.text,
+    },
+    rerank:async()=>ids,
+  });
+  const query = { query:'test', depth:'deep', context:'', mode:'hybrid', signal:new AbortController().signal } as const;
+  const reordered = await pipeline(['two','one']).search(query);
+  assert.equal(reordered.trace.scorer,'local-reranker');
+  assert.equal(reordered.hits[0].text,'original B');
+  const fallback = await pipeline(['two','two']).search(query);
+  assert.equal(fallback.trace.scorer,'rank-and-coverage');
+  assert.equal(fallback.hits[0].id,'one');
+  assert.match(fallback.notice ?? '',/重排未完成/);
+});
+
 test('the version-five workspace migrates atomically with its conversations and encrypted records', async () => {
   const folder = await mkdtemp(path.join(tmpdir(),'dragon-090-migration-'));
   const state = initialState();

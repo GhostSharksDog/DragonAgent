@@ -1,3 +1,4 @@
+import { retrievalLabels } from './KnowledgeEvidence';
 import { CollaborationCard } from './CollaborationCard';
 import { ArtifactCard } from './ArtifactPreview';
 import { EditMessage, MessageVersions } from './MessageVersions';
@@ -121,7 +122,7 @@ export function Timeline({ session, act, compact=false, renderRequest }: { sessi
         <details className="knowledge-citations"><summary><Icon name="search" size={15}/> 已检索 {session.knowledgeCitations.filter(source => source.runId === item.message?.runId).length} 个片段</summary>
           {session.knowledgeCitations.filter(source => source.runId === item.message?.runId).map(source =>
             <button key={source.id} className="plain" onClick={() => void act({type:'knowledge.openSource',sessionId:session.id,chunkId:source.id})}>{source.label} · {source.locator}</button>)}
-          {session.knowledgeSearches?.filter(search => search.runId === item.message?.runId).map(search => <p key={search.id} className="hint">{search.trace.strategy} · {search.trace.rounds.length} 轮扩展 · {search.candidates} 个候选 · {search.durationMs} ms</p>)}
+          {session.knowledgeSearches?.filter(search => search.runId === item.message?.runId).map(search => <button key={search.id} className="plain" onClick={() => void act({type:"knowledge.tracePreview",sessionId:session.id,searchId:search.id})}><Icon name="network" size={14}/> {retrievalLabels[search.trace.strategy]} · {search.trace.rounds.length} 轮 · {search.durationMs} ms</button>)}
         </details>}
       <div className="message-actions">{item.message.role==='user'&&<time dateTime={new Date(item.message.createdAt).toISOString()} title={new Date(item.message.createdAt).toLocaleString('zh-CN')}>{new Date(item.message.createdAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}</time>}{item.message.role==='user'&&item.message.id===lastUser&&<EditMessage key={item.message.id} message={item.message} session={session} act={act}/>}</div>
     </article>}</div>)}

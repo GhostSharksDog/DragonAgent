@@ -24,9 +24,9 @@ export interface EvidenceLink {
 
 export interface RetrievalTrace {
   strategy: Exclude<RetrievalDepth, 'auto'>;
-  scorer: 'rank' | 'rank-and-coverage';
+  scorer: 'rank' | 'rank-and-coverage' | 'local-reranker';
   rounds: { terms: string[]; examined: number; added: number; durationMs: number }[];
-  stageMs: { rewrite: number; recall: number; expansion: number };
+  stageMs: { rewrite: number; recall: number; expansion: number; rerank?: number };
   links: EvidenceLink[];
   stop: 'complete' | 'no-seeds' | 'no-terms' | 'no-new-passages' | 'limit' | 'deadline';
 }
@@ -76,6 +76,7 @@ export class RetrievalPipeline {
     tokenize(text: string): string[];
     bridgeTokens(text: string): string[];
     scorer?: EvidenceScorer;
+    rerank?(query: string, passages: Passage[], signal: AbortSignal): Promise<string[]>;
   }) {}
 
   async search(input: RetrievalRequest): Promise<RetrievalResult> {
@@ -121,15 +122,35 @@ export class RetrievalPipeline {
     }
     const perSource = new Map<string, number>();
     const expanded = strategy === 'deep' || strategy === 'multihop';
-    const hits = [...ranks.values()].sort(compare).filter(hit => {
+    const ordered = [...ranks.values()].sort(compare);
+    if (expanded && this.ports.rerank && ordered.length > 1) {
+      const start = performance.now();
+      const candidates = ordered.slice(0,16);
+      try {
+        const ids = await this.ports.rerank(query,candidates,AbortSignal.any([signal,AbortSignal.timeout(12_000)]));
+        const positions = new Map(ids.map((id,index) => [id,index]));
+        if (positions.size !== candidates.length || candidates.some(hit => !positions.has(hit.id))) {
+          throw new Error('本地重排结果缺少候选。');
+        }
+        candidates.sort((a,b) => positions.get(a.id)! - positions.get(b.id)!);
+        ordered.splice(0,candidates.length,...candidates);
+        trace.scorer = 'local-reranker';
+      } catch (error) {
+        signal.throwIfAborted();
+        notice = [notice,'本地重排未完成，已使用原排序。' + (error as Error).message].filter(Boolean).join(' ');
+      } finally { trace.stageMs.rerank = Math.round(performance.now()-start); }
+    }
+    const hits = ordered.filter(hit => {
       const count = (perSource.get(hit.sourceId) ?? 0) + 1;
       perSource.set(hit.sourceId, count);
       return count <= (expanded ? 3 : 2);
     }).slice(0, expanded ? 10 : 6);
     if (strategy === 'deep') {
-      trace.scorer = 'rank-and-coverage';
-      for (const hit of hits) hit.score *= 1 + .35 * coverage.score(query, hit);
-      hits.sort(compare);
+      if (trace.scorer !== 'local-reranker') {
+        trace.scorer = 'rank-and-coverage';
+        for (const hit of hits) hit.score *= 1 + .35 * coverage.score(query, hit);
+        hits.sort(compare);
+      }
       for (const hit of hits.slice(0, 3)) {
         signal.throwIfAborted();
         hit.parent = (await this.ports.retriever.parent(hit, signal)).slice(0, 2600);

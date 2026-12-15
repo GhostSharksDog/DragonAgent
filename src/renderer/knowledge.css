@@ -46,3 +46,7 @@
 .evidence-link{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:10px}
 .evidence-link>span{display:inline-flex;gap:4px;align-items:center;color:var(--muted);overflow-wrap:anywhere}
 .evidence-link button{text-align:left;overflow-wrap:anywhere}
+.evidence-card .evidence-source{display:inline-flex;gap:8px;text-align:left;align-items:center;min-width:0}
+.evidence-source>span:last-child{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.evidence-source small{color:var(--muted)}
+.evidence-files{display:grid;gap:7px;margin-top:8px}

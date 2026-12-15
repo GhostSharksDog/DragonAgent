@@ -10,6 +10,7 @@ export interface KnowledgeSettings {
   llamaPath: string;
   embeddingPath: string;
   assistantPath: string;
+  rerankerPath?: string;
   parserPort: number;
 }
 export interface KnowledgeLibrary {
@@ -57,6 +58,7 @@ export type KnowledgeAction =
   | { type: 'knowledge.memoryTarget'; sessionId: string; libraryId?: string }
   | { type: 'knowledge.cloudRevoke'; libraryId: string }
   | { type: 'knowledge.preview'; libraryId: string; query: string; depth: RetrievalDepth; mode?: import('../../packages/knowledge-core/src/index').RetrievalMode; maxHops?: 1|2 }
+  | { type: 'knowledge.tracePreview'; sessionId: string; searchId: string }
   | { type: 'knowledge.openSource'; chunkId: string; sessionId?: string; libraryId?: string }
   | { type: 'knowledge.memories'; libraryId: string }
   | { type: 'knowledge.memoryChange'; libraryId: string; id: string; operation: 'accept' | 'delete' | 'undo' }

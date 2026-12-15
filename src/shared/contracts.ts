@@ -92,6 +92,7 @@ export interface ArtifactPreview { offset?:number; nextOffset?:number; page?:num
 export interface ProviderBalance { profileId: string; status: 'loading' | 'ready' | 'error' | 'unsupported'; available?: boolean; updatedAt?: number; error?: string; balances: { currency: string; total: string; granted: string; toppedUp: string }[] }
 export interface BackendState { state: 'stopped' | 'starting' | 'ready' | 'error'; message: string }
 export interface Snapshot {
+  knowledgePreview?: { sessionId: string; searchId: string; at: number };
   knowledgeIndex?: import("./knowledge").KnowledgeIndexStatus;
   studio?:import('./studio').StudioSnapshot;
   illustration?: import('./illustration').IllustrationSnapshot;

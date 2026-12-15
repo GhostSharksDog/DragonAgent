@@ -6,16 +6,21 @@ import { KnowledgeManager } from '../src/main/knowledge/manager.ts';
 import { DEFAULT_KNOWLEDGE } from '../src/shared/knowledge.ts';
 
 const cases = JSON.parse(await readFile(new URL('./knowledge090-cases.json', import.meta.url),'utf8'));
-const { DRAGON_RAG_LLAMA_SERVER, DRAGON_RAG_PG_PORT, DRAGON_RAG_EVAL_DEEP, DRAGON_RAG_EVAL_FAST } = process.env;
+const {
+  DRAGON_RAG_LLAMA_SERVER, DRAGON_RAG_PG_PORT, DRAGON_RAG_EVAL_DEEP, DRAGON_RAG_EVAL_FAST, DRAGON_RAG_RERANKER,
+  DRAGON_RAG_EVAL_LIMIT,
+} = process.env;
 if (!DRAGON_RAG_LLAMA_SERVER) throw new Error('Set DRAGON_RAG_LLAMA_SERVER to the local llama-server executable.');
 const settings = {
   ...DEFAULT_KNOWLEDGE, enabled:true, port:Number(DRAGON_RAG_PG_PORT ?? 55438),
   llamaPath:DRAGON_RAG_LLAMA_SERVER, embeddingPath:resolve('.cache/knowledge-models/Qwen3-Embedding-0.6B-Q8_0.gguf'),
   assistantPath:DRAGON_RAG_EVAL_DEEP === '1' ? resolve('.cache/knowledge-models/Qwen3-1.7B-Q8_0.gguf') : '',
+  rerankerPath:DRAGON_RAG_RERANKER || undefined,
 };
 const password = (await readFile('.cache/knowledge-test-secret','utf8')).trim();
 const manager = new KnowledgeManager({ config:()=>settings, secret:async()=>password });
-const selected = cases;
+const limit = Math.max(1,Number(DRAGON_RAG_EVAL_LIMIT) || cases.length);
+const selected = DRAGON_RAG_RERANKER ? cases.filter(test => test.category==='multihop').slice(0,limit) : cases.slice(0,limit);
 const files = [...new Set(selected.flatMap(test => test.evidence.map(item => item.file)))];
 const corpus = await mkdtemp(resolve('.cache/knowledge090-corpus-'));
 for (const item of cases.flatMap(test => test.evidence)) {
@@ -28,11 +33,11 @@ for (const file of files) {
     const lines = (await readFile(file,'utf8')).split(/\r?\n/);
     const indices = new Set(selected.flatMap(test=>test.evidence).filter(item=>item.file===file)
       .map(item=>lines.findIndex(line=>line.includes(item.anchor))));
-    const excerpts = [...indices].map(index=>lines.slice(Math.max(0,index-1),index+2).join('\n').slice(0,1200));
+    const excerpts = [...indices].map(index=>lines.slice(Math.max(0,index-1),index+2).join('\n').slice(0,1600));
     await writeFile(destination,excerpts.join('\n\n'));
   } else await copyFile(file,destination);
 }
-const indexes = DRAGON_RAG_EVAL_DEEP === '1'
+const indexes = DRAGON_RAG_RERANKER ? [['hybrid','fast'],['hybrid','multihop']] : DRAGON_RAG_EVAL_DEEP === '1'
   ? [['hybrid','deep'],['hybrid','multihop']] : [['lexical','fast'],['vector','fast'],['hybrid','fast'],['bm25','fast'],['hybrid','multihop']];
 const results = [];
 let lib;
@@ -62,7 +67,8 @@ try {
       const discounted = values=>values.slice(0,10).reduce((sum,value,index)=>sum+value/Math.log2(index+2),0);
       samples.push({ question, category, latencyMs:row.durationMs, recall5:recall(5), recall10:recall(10),
         ndcg10: discounted(relevance) / Math.max(1,discounted(Array(Math.min(10,evidence.length)).fill(1))),
-        all10:recall(10)===1, reciprocal:first ? 1/first : 0, returned:row.hits.length, rounds:row.trace.rounds.length });
+        all10:recall(10)===1, reciprocal:first ? 1/first : 0, returned:row.hits.length, rounds:row.trace.rounds.length,
+        scorer:row.trace.scorer, notice:row.notice });
     }
     const describe = set => {
       const mean = field => set.reduce((sum,row)=>sum+Number(row[field]),0)/Math.max(1,set.length);
@@ -78,7 +84,7 @@ try {
   }
   const check = await manager.search([lib],'SQLite checkpoint','fast','',AbortSignal.timeout(60_000),'lexical');
   if (check.hits.length) await assert.rejects(manager.read([],check.hits[0].id,false));
-  const file = DRAGON_RAG_EVAL_DEEP === '1' ? 'knowledge090-deep.json'
+  const file = DRAGON_RAG_RERANKER ? 'knowledge090-rerank.json' : DRAGON_RAG_EVAL_DEEP === '1' ? 'knowledge090-deep.json'
     : DRAGON_RAG_EVAL_FAST === '1' ? 'knowledge090-quick.json' : 'knowledge090-eval.json';
   await writeFile('test-results/'+file,
     JSON.stringify({ files:listed.length, documents:files, caseCount:selected.length, elapsedIndex, results },null,2));
