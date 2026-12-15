@@ -73,7 +73,11 @@ export class LocalKnowledgeModels {
         if (!response.ok) throw new Error('本地模型请求失败，HTTP ' + response.status);
         return await response.json();
       } finally {
-        this.retire = setTimeout(() => { void this.stop().catch(() => undefined); }, 60_000);
+        this.retire = setTimeout(() => {
+          void this.gate.execute(new AbortController().signal, async () => {
+            if (this.running === server) await this.stop();
+          }).catch(() => undefined);
+        }, 60_000);
         this.retire.unref();
       }
     });

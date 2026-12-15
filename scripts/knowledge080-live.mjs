@@ -102,7 +102,7 @@ try{
   assert.equal((await kb.sources(library)).length,files.length+1);
   assert.ok(!(await kb.resumableIndexes()).includes(library));
   const folder=path.resolve('test-results');
-  await writeFile(path.join(folder,'knowledge080-live.json'),JSON.stringify({ runtime:bridgePath?'node-llama-cpp':'llama-server', database:'PostgreSQL/pgvector', indexResume:true, queries:measured, memory:facts.map(fact=>({ state:fact.state,kind:fact.kind })), rssBytes:process.memoryUsage().rss },null,2));
+  await writeFile(path.join(folder,process.env.DRAGON_RAG_REPORT ?? 'knowledge080-live.json'),JSON.stringify({ runtime:bridgePath?'node-llama-cpp':'llama-server', database:'PostgreSQL/pgvector', indexResume:true, queries:measured, memory:facts.map(fact=>({ state:fact.state,kind:fact.kind })), rssBytes:process.memoryUsage().rss },null,2));
 }finally {
   if(library) await kb.removeLibrary(library).catch(()=>{});
   await kb.close();

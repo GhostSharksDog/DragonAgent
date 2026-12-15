@@ -1,5 +1,16 @@
 import React from 'react';
+import { Archive, BookOpen, Code2, Database, FileText, GitBranch, History, Images, Menu, PanelRight, Presentation, Search, Sheet, Sun, Waves, Gem, Network, Plug, Ellipsis, Library, Image, Terminal, CircleCheck, ShieldCheck, Workflow } from 'lucide-react';
+
+const standardIcons = {
+  archive: Archive, book: BookOpen, code: Code2, database: Database, document: FileText, git: GitBranch,
+  history: History, gallery: Images, menu: Menu, panel: PanelRight, slides: Presentation, search: Search,
+  sheet: Sheet, sun: Sun, waves: Waves, gem: Gem, network: Network, plug: Plug, more: Ellipsis,
+  library: Library, image: Image, terminal: Terminal, check: CircleCheck, verified: ShieldCheck,
+  workflow: Workflow, pdf: FileText,
+};
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
+  const Standard = standardIcons[name as keyof typeof standardIcons];
+  if (Standard) return <Standard aria-hidden="true" size={size} strokeWidth={1.85}/>;
   const paths: Record<string, React.ReactNode> = {
     refresh: <path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/>,
     terminal: <><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m7 9 3 3-3 3m6 0h4"/></>,

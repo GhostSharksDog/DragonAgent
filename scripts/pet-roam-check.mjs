@@ -37,7 +37,7 @@ try {
   await sleep(1200);
   const page = app.windows().find(w => w.url().includes('view=workbench')) ?? app.windows()[0];
   page.on('pageerror', error => errors.push(error.message));
-  await page.getByRole('heading', { name: '今天，想一起完成什么？' }).waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: '今天想做什么？' }).waitFor({ timeout: 30000 });
   // 默认 20% 会在统计上呈两成；验收固定为 100%，才能稳定观察“先走→切跑”。
   await page.evaluate(async () => {
     const state = await window.dragon.snapshot();

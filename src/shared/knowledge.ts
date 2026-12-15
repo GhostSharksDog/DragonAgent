@@ -1,3 +1,4 @@
+import type { RetrievalDepth, RetrievalTrace as PipelineTrace } from '../../packages/knowledge-core/src/index';
 import type { Usage } from '../../packages/agent-core/src/types';
 
 export interface KnowledgeSettings {
@@ -17,8 +18,26 @@ export interface KnowledgeLibrary {
   provider: 'local' | 'dashscope';
   automaticMemory: boolean;
   workspace?: string;
+  sourceCount?: number;
 }
-export interface KnowledgeSource { id: string; label: string; digest: string; updatedAt: number; chunks: number }
+export interface KnowledgeIndexStatus {
+  libraryId?: string;
+  state: 'idle' | 'indexing' | 'completed' | 'failed' | 'cancelled';
+  done: number;
+  total: number;
+  errors: string[];
+}
+export interface KnowledgeSource { id: string; label: string; digest: string; updatedAt: number; chunks: number; vectorComplete?: boolean }
+export type KnowledgeRetrievalTrace = PipelineTrace;
+export interface KnowledgeSearchRecord {
+  id: string;
+  runId: string;
+  trace: KnowledgeRetrievalTrace;
+  hits: { id: string; libraryId: string; label: string; locator: string }[];
+  durationMs: number;
+  candidates: number;
+  queries: number;
+}
 export interface KnowledgeHit { libraryId: string; id: string; sourceId: string; label: string; locator: string; text: string; score: number; parent?: string }
 export interface KnowledgeTrace { backend: string; queries: number; candidates: number; durationMs: number; usage?: Usage }
 export interface KnowledgeMemory { id: string; kind: 'semantic' | 'episodic' | 'procedural'; text: string; state: 'pending' | 'accepted' | 'superseded'; evidence: string; sessionId: string; createdAt?: number; expiresAt?: number; revisionOf?: string }
@@ -35,8 +54,9 @@ export type KnowledgeAction =
   | { type: 'knowledge.retryIndex'; libraryId: string }
   | { type: 'knowledge.cancel' }
   | { type: 'knowledge.attach'; sessionId: string; ids: string[] }
+  | { type: 'knowledge.memoryTarget'; sessionId: string; libraryId?: string }
   | { type: 'knowledge.cloudRevoke'; libraryId: string }
-  | { type: 'knowledge.preview'; libraryId: string; query: string; depth: 'fast' | 'normal' | 'deep' }
+  | { type: 'knowledge.preview'; libraryId: string; query: string; depth: RetrievalDepth; mode?: import('../../packages/knowledge-core/src/index').RetrievalMode; maxHops?: 1|2 }
   | { type: 'knowledge.openSource'; chunkId: string; sessionId?: string; libraryId?: string }
   | { type: 'knowledge.memories'; libraryId: string }
   | { type: 'knowledge.memoryChange'; libraryId: string; id: string; operation: 'accept' | 'delete' | 'undo' }

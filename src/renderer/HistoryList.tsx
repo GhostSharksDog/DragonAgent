@@ -1,3 +1,4 @@
+import { ModelMark } from './Brand';
 import React, { useEffect, useRef, useState } from 'react';
 import type { Action, AgentSession } from '../shared/contracts';
 import { isBusy } from '../shared/contracts';
@@ -17,7 +18,7 @@ export function HistoryList({ sessions, selectedId, select, act, compact = false
   const cancel = () => { if (!saving) setDeleting(null); };
   return <>
     <div className={compact ? 'history-list compact' : 'history-list'}>{sessions.map(session => <div key={session.id} className={`history-row ${selectedId === session.id ? 'selected' : ''}`}>
-      <button className="history-open" title={session.title} onClick={() => select(session.id)}><span className={`session-dot ${isBusy(session) ? 'busy' : ''}`}/><span>{session.title}</span><small>{session.archived ? '已归档' : session.backend === 'dragon' ? 'D' : 'C'}</small></button>
+      <button className="history-open" title={session.title} onClick={() => select(session.id)}><span className={`session-dot ${isBusy(session) ? 'busy' : ''}`}/><span>{session.title}</span><small>{session.archived ? '已归档' : <ModelMark codex={session.backend === 'codex'} size={13}/>}</small></button>
       <button className="history-delete" aria-label={`删除对话：${session.title}`} title={isBusy(session) ? '请先停止任务再删除' : '删除对话'} disabled={isBusy(session)} onClick={e => { opener.current = e.currentTarget; setDeleting(session.id); }}><Icon name="trash" size={15}/></button>
     </div>)}</div>
     <dialog className="delete-dialog" ref={dialog} aria-labelledby="delete-chat-title" onCancel={e => { e.preventDefault(); cancel(); }} onClick={e => { if (e.target === dialog.current) cancel(); }}>

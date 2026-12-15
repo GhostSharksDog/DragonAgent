@@ -20,17 +20,29 @@ export class Store {
   constructor(directory: string) {
     mkdirSync(directory, { recursive: true });
     this.db = new DatabaseSync(path.join(directory, 'dragonagent.db'));
-    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS secrets (id TEXT PRIMARY KEY, encrypted BLOB NOT NULL);');
+    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS secrets (id TEXT PRIMARY KEY, encrypted BLOB NOT NULL); CREATE TABLE IF NOT EXISTS app_session (id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, json TEXT NOT NULL); CREATE TABLE IF NOT EXISTS app_session_content (session_id TEXT NOT NULL REFERENCES app_session(id) ON DELETE CASCADE, kind TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(session_id,kind)); PRAGMA foreign_keys=ON;');
   }
   load(): PersistentState {
     const row = this.db.prepare('SELECT version,json FROM app_state WHERE id=1').get();
     if (!row) return initialState();
-    if (row.version !== 1 && row.version !== 2 && row.version !== 3 && row.version !== 4 && row.version !== 5) throw new Error('数据版本不受支持，请使用匹配版本的 DragonAgent。');
-    if (row.version !== 5) {
+    if (row.version !== 1 && row.version !== 2 && row.version !== 3 && row.version !== 4 && row.version !== 5 && row.version !== 6) throw new Error('数据版本不受支持，请使用匹配版本的 DragonAgent。');
+    if (row.version !== 6) {
       const filename = this.db.prepare('PRAGMA database_list').get()!.file as string;
       this.db.prepare('VACUUM INTO ?').run(`${filename}.v${row.version}-${Date.now()}.bak`);
     }
     const state = JSON.parse(String(row.json)) as PersistentState;
+    if (row.version === 6) {
+      const metadata = this.db.prepare('SELECT id,json FROM app_session ORDER BY ordinal').all();
+      const groups = this.db.prepare('SELECT session_id,kind,json FROM app_session_content').all();
+      const content = new Map<string, Record<string, unknown>>();
+      for (const item of groups) {
+        const id = String(item.session_id);
+        const fields = content.get(id) ?? {};
+        fields[String(item.kind)] = JSON.parse(String(item.json));
+        content.set(id,fields);
+      }
+      state.sessions = metadata.map(entry => ({...JSON.parse(String(entry.json)), ...content.get(String(entry.id))}));
+    }
     const oldAppearance=state.settings.appearance;
     state.settings.appearance={...structuredClone(DEFAULT_APPEARANCE),...oldAppearance,...appearanceValues(oldAppearance??{})};
     if(state.settings.wallpaper&&!state.settings.appearance.wallpapers.some(w=>w.file===state.settings.wallpaper!.file))state.settings.appearance.wallpapers.push({file:state.settings.wallpaper.file,name:state.settings.wallpaper.name,addedAt:Date.now(),usedAt:Date.now()});
@@ -54,10 +66,33 @@ export class Store {
       for (const task of session.tasks ?? []) if (['queued', 'running', 'waiting'].includes(task.status)) task.status = 'interrupted';
     }
     if (Number(row.version)<4) state.settings.limits.requests=null;
-    if(row.version!==5)this.save(state);
+    if(row.version!==6)this.save(state);
     return state;
   }
-  save(state: PersistentState) { this.db.prepare('INSERT INTO app_state VALUES(1,5,?) ON CONFLICT(id) DO UPDATE SET version=5,json=excluded.json').run(JSON.stringify(state)); }
+  save(state: PersistentState) {
+    const { sessions, ...app } = state;
+    const upsertSession = this.db.prepare('INSERT INTO app_session VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET ordinal=excluded.ordinal,json=excluded.json WHERE app_session.ordinal<>excluded.ordinal OR app_session.json<>excluded.json');
+    const upsertContent = this.db.prepare('INSERT INTO app_session_content VALUES(?,?,?) ON CONFLICT(session_id,kind) DO UPDATE SET json=excluded.json WHERE app_session_content.json<>excluded.json');
+    const deleteContent = this.db.prepare('DELETE FROM app_session_content WHERE session_id=? AND kind=?');
+    const kinds = ['messages','tools','versions','tasks','draftAttachments','artifacts','knowledgeSearches','attempts'] as const;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const retained = new Set(sessions.map(session => session.id));
+      const remove = this.db.prepare('DELETE FROM app_session WHERE id=?');
+      for (const row of this.db.prepare('SELECT id FROM app_session').all()) if (!retained.has(String(row.id))) remove.run(row.id);
+      for (const [ordinal,session] of sessions.entries()) {
+        const metadata: Partial<AgentSession> = { ...session };
+        for (const kind of kinds) delete metadata[kind];
+        upsertSession.run(session.id,ordinal,JSON.stringify(metadata));
+        for (const kind of kinds) {
+          if (session[kind] === undefined) deleteContent.run(session.id,kind);
+          else upsertContent.run(session.id,kind,JSON.stringify(session[kind]));
+        }
+      }
+      this.db.prepare('INSERT INTO app_state VALUES(1,6,?) ON CONFLICT(id) DO UPDATE SET version=6,json=excluded.json').run(JSON.stringify(app));
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
   secret(id: string): Uint8Array | undefined { return this.db.prepare('SELECT encrypted FROM secrets WHERE id=?').get(id)?.encrypted as Uint8Array | undefined; }
   setSecret(id: string, value: Uint8Array) { this.db.prepare('INSERT INTO secrets VALUES(?,?) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted').run(id, value); }
   removeSecret(id: string) { this.db.prepare('DELETE FROM secrets WHERE id=?').run(id); }

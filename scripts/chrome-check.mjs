@@ -88,7 +88,7 @@ try {
   await page.locator('.new-chat').click(); assert.equal((await state()).sessions[0].backend, 'codex'); assert.equal((await state()).sessions[0].model, next.model);
   await action({ type: 'session.select', id });
   await menu('当前对话模型'); await page.getByRole('button', { name: '管理模型连接' }).click(); await page.getByRole('heading', { name: '让龙娘准备就绪' }).waitFor();
-  await page.getByRole('button', { name: '对话与任务' }).click();
+  await page.getByRole('button', { name: '对话' }).click();
   for (const theme of ['light', 'dark']) {
     await action({ type: 'settings.save', theme }); await page.waitForFunction(t => document.documentElement.dataset.theme === t, theme);
     assert.equal((await state()).resolvedTheme, theme);

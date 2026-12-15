@@ -69,7 +69,7 @@ try {
   await sleep(900);
   page = app.windows().find(window => window.url().includes('view=workbench')) ?? app.windows()[0];
   page.on('pageerror', error => errors.push(error.message));
-  await page.getByRole('heading', { name: '今天，想一起完成什么？' }).waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: '今天想做什么？' }).waitFor({ timeout: 30000 });
   const act = action => page.evaluate(value => window.dragon.action(value), action);
   const snapshot = () => page.evaluate(() => window.dragon.snapshot());
   await act({ type: 'profile.save', profile: { id: 'perf', name: '性能测试', provider: 'custom', protocol: 'openai-completions', baseUrl: `http://127.0.0.1:${port}`, model: 'fixture', contextWindow: 65536, maxOutput: 8192, hasKey: false, deepseekSearch: false }, apiKey: 'test-key' });

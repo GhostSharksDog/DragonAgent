@@ -70,7 +70,8 @@ test('pet.behavior can be saved while a task is running and still validates', as
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dragon-behavior-runtime-'));
   const store = new Store(dir);
   const runtime = new Runtime(store, { get: async () => '', set: async () => {}, remove() {} } as any, { home: dir, workerPath: '', open: async () => {} });
-  runtime.state.sessions.push({ status: 'running' } as any);
+  const sessionId = runtime.create('dragon');
+  runtime.session(sessionId).status = 'running';
   const result = await runtime.action({
     type: 'pet.behavior',
     behavior: { ...DEFAULT_PET_BEHAVIOR, speed: 99, distancePx: 1, rounds: 0, wake: false },

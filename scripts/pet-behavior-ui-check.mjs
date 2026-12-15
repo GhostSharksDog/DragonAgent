@@ -20,7 +20,8 @@ try {
   await app.firstWindow();
   await sleep(1200);
   const page = app.windows().find(w => w.url().includes('view=workbench')) ?? app.windows()[0];
-  await page.getByRole('heading', { name: '今天，想一起完成什么？' }).waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: '今天想做什么？' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: '创作', exact: true }).click();
   await page.getByRole('button', { name: '外观工坊' }).click();
   await page.getByRole('button', { name: '桌宠行为' }).click();
   await page.getByRole('heading', { name: '桌宠行为' }).waitFor({ timeout: 10000 });

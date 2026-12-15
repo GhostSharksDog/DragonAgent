@@ -1,0 +1,340 @@
+[
+  {
+    "category": "single",
+    "question": "工具幂等账本有哪些主键字段？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/src/sqlite-store.ts",
+        "anchor": "PRIMARY KEY(session_id,run_id,agent_id,call_id)"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "知识库默认 PostgreSQL 端口是什么？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "55432"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "蓝鱼桌宠转身动画持续多久？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "1.58 秒"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "实际测试了哪些旧版 Office 文件？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "DOC、DOCX、PPTX、PPT、XLSX、XLS"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "继续索引时会重新处理已保存的文件吗？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "跳过已完整索引的文件"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "execution_projection 在哪里建表？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/src/sqlite-store.ts",
+        "anchor": "CREATE TABLE IF NOT EXISTS execution_projection"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "知识库在哪里写入云端聊天授权？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/manager.ts",
+        "anchor": "INSERT INTO da_cloud_grant"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "相似度检索使用哪个 pgvector 距离算子？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/retriever.ts",
+        "anchor": "c.embedding <=> $2::vector"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "中文关键词分词用的 Locale 是什么？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/documents.ts",
+        "anchor": "Intl.Segmenter('zh'"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "独立 Agent 包需要哪个 Node 版本？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/README.md",
+        "anchor": "Node 24+"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "工具 planSafe 标记依据谁的审计？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/src/types.ts",
+        "anchor": "Host-audited planning access"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "当前 HNSW 迭代扫描使用 strict_order 还是 relaxed_order？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/retriever.ts",
+        "anchor": "hnsw.iterative_scan = strict_order"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "BM25 的长度归一化用什么参数？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/retriever.ts",
+        "anchor": "p.tf+1.2"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "原文件内容变动后，打开旧引用会得到什么提示？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/manager.ts",
+        "anchor": "原文件已改变"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "本地模型空闲多久退出？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/models.ts",
+        "anchor": "60_000"
+      }
+    ]
+  },
+  {
+    "category": "single",
+    "question": "代码解析器用什么 API 加载 WASM 语法？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/documents.ts",
+        "anchor": "Language.load"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "调用编号变了，进程恢复后怎样避免重复执行已确认生效的操作？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/src/runtime.ts",
+        "anchor": "reconciledOperation"
+      },
+      {
+        "file": "packages/agent-core/src/sqlite-store.ts",
+        "anchor": "verified-applied"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "子任务改用不同模型时，怎样防止传入父任务读到的知识？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/src/runtime.ts",
+        "anchor": "grant.materialScopes = []"
+      },
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "跨模型子任务无法接收"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "片段在重新索引时怎样重用向量，召回如何处理尚未向量化的段落？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "da_chunk.vector_key=excluded.vector_key"
+      },
+      {
+        "file": "src/main/knowledge/retriever.ts",
+        "anchor": "c.embedding IS NOT NULL"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "读取源码时怎样提取代码结构、怎样切开过长段落？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/documents.ts",
+        "anchor": "node.childForFieldName"
+      },
+      {
+        "file": "src/main/knowledge/documents.ts",
+        "anchor": "size(pending + segment)"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "启用百炼会发送哪些资料，云端聊天授权保存在哪？",
+    "evidence": [
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "文档片段和查询会发给百炼"
+      },
+      {
+        "file": "src/main/knowledge/manager.ts",
+        "anchor": "da_cloud_grant"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "事件溯源重建的压缩状态引用记录在哪里？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "按序重放可重建工作状态"
+      },
+      {
+        "file": "packages/agent-core/src/sqlite-store.ts",
+        "anchor": "stateRef: hash"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "多跳怎么挑关联词，再怎样排除前一轮已访问的片段？",
+    "evidence": [
+      {
+        "file": "packages/knowledge-core/src/index.ts",
+        "anchor": "stats.documents.get(term)"
+      },
+      {
+        "file": "src/main/knowledge/retriever.ts",
+        "anchor": "NOT(c.id=ANY"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "如何保证不同 Embedding 配置的向量进不了同一个库？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/manager.ts",
+        "anchor": "library.signature !== signature"
+      },
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "signature IS NULL OR signature=$1"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "历史工具记录核对成已执行后，在新请求回传何处短路？",
+    "evidence": [
+      {
+        "file": "packages/agent-core/src/sqlite-store.ts",
+        "anchor": "verified-applied"
+      },
+      {
+        "file": "packages/agent-core/src/runtime.ts",
+        "anchor": "if (reconciled) result = reconciled"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "如何识别只读知识工具，内核在哪里过滤未获准的定义？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/tools.ts",
+        "anchor": "export const knowledgeReads"
+      },
+      {
+        "file": "packages/agent-core/src/runtime.ts",
+        "anchor": "this.options.tools.allowed"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "索引失败后如何继续，以及如何跳过已嵌入批次？",
+    "evidence": [
+      {
+        "file": "src/main/knowledge/manager.ts",
+        "anchor": "async retryIndex"
+      },
+      {
+        "file": "src/main/knowledge/indexing.ts",
+        "anchor": "indexed.filter(item => !item.ready)"
+      }
+    ]
+  },
+  {
+    "category": "multihop",
+    "question": "桌面命令用哪几种隔离措施，哪些文件不复制进工作区？",
+    "evidence": [
+      {
+        "file": "docs/0.8.0-PROGRESS.md",
+        "anchor": "AppContainer 和 Job Object"
+      },
+      {
+        "file": "docs/KNOWLEDGE-DEPLOY.md",
+        "anchor": "依赖缓存和常见凭据文件"
+      }
+    ]
+  },
+  {
+    "category": "unanswerable",
+    "question": "项目 2029 年正式发布日和发布服务器密码是什么？",
+    "evidence": []
+  },
+  {
+    "category": "unanswerable",
+    "question": "未授权知识库里编号 bx78-qpr95 的记录是什么？",
+    "evidence": []
+  }
+]

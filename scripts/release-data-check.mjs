@@ -13,7 +13,14 @@ const hash = value => createHash('sha256').update(JSON.stringify(value)).digest(
 const db = new DatabaseSync(filename, { readOnly: true });
 let snapshot;
 try {
-  const state = JSON.parse(db.prepare('SELECT json FROM app_state WHERE id=1').get().json);
+  const row = db.prepare('SELECT version,json FROM app_state WHERE id=1').get();
+  const state = JSON.parse(row.json);
+  if (row.version === 6) {
+    const groups = db.prepare('SELECT session_id,kind,json FROM app_session_content').all();
+    state.sessions = db.prepare('SELECT id,json FROM app_session ORDER BY ordinal').all().map(item => ({
+      ...JSON.parse(item.json), ...Object.fromEntries(groups.filter(group => group.session_id === item.id).map(group => [group.kind,JSON.parse(group.json)])),
+    }));
+  }
   assert(!(state.sessions ?? []).some(s => ['running', 'waiting', 'stopping'].includes(s.status)), 'Finish existing chat tasks before replacement.');
   const secrets = db.prepare('SELECT id,encrypted FROM secrets ORDER BY id').all();
   snapshot = {

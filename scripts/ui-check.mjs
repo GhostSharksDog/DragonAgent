@@ -46,8 +46,8 @@ try {
   const page = app.windows().find(w => w.url().includes('view=workbench')) ?? app.windows()[0];
   console.log('windows', app.windows().map(w => w.url()));
   page.on('pageerror', error => errors.push(error.message));
-  await page.getByRole('heading', { name: '今天，想一起完成什么？' }).waitFor({ timeout: 30000 });
-  await page.waitForFunction(() => document.querySelector('.sprite-canvas')?.getAttribute('data-ready') === 'true');
+  await page.getByRole('heading', { name: '今天想做什么？' }).waitFor({ timeout: 30000 });
+  await page.locator('.welcome-emblem .dragon-mark').waitFor();
   await page.screenshot({ path: 'test-results/workbench.png' });
   await page.getByRole('button', { name: '召唤龙娘', exact: false }).first().click();
   await page.waitForTimeout(500);
@@ -156,8 +156,8 @@ try {
   const core = new DatabaseSync(path.join(dataDir, 'agent-core.db'), { readOnly: true });
   const events = core.prepare('SELECT json FROM events').all().map(r => JSON.parse(r.json));
   assert.equal(events.filter(e => e.type === 'approval.resolved' && e.allowed).length, 3); core.close();
-  await page.getByRole('button', { name: '工具连接', exact: false }).click();
-  await page.getByRole('heading', { name: '连接更大的世界' }).waitFor();
+  await page.getByRole('button', { name: '工具', exact: true }).click();
+  await page.getByRole('heading', { name: '工具与服务' }).waitFor();
   await page.screenshot({ path: 'test-results/mcp.png' });
   assert.deepEqual(errors, []); console.log('UI PASS: workbench, original pet, independent drafts, encrypted key form, Dragon tool loop, child task tree, cross-window approval and duplicate sends, persisted approvals, MCP settings; no renderer errors.');
 } catch (error) {

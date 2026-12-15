@@ -79,7 +79,7 @@ try {
   await sleep(1200);
   page = app.windows().find(w => w.url().includes('view=workbench')) ?? app.windows()[0];
   page.on('pageerror', error => errors.push(error.message));
-  await page.getByRole('heading', { name: '今天，想一起完成什么？' }).waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: '今天想做什么？' }).waitFor({ timeout: 30000 });
   await setBehavior(base);
   await page.evaluate(() => window.dragon.action({ type: 'pet.toggle' }));
   const petDeadline = Date.now() + 20000;

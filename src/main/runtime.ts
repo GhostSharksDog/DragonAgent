@@ -66,7 +66,7 @@ export class Runtime extends EventEmitter {
     super();
     this.commandSandbox = new CommandSandbox(path.join(path.dirname(options.workerPath), '..', 'runtime', 'sandbox', 'CommandSandbox.exe'), path.join(os.tmpdir(), 'DragonAgent-command-workspaces'));
     this.state = store.load();
-    this.knowledge = new KnowledgeManager({ config: () => this.state.settings.knowledge, secret: id => secrets.get(id), onChange: () => this.changed(false) });
+    this.knowledge = new KnowledgeManager({ config: () => this.state.settings.knowledge, secret: id => secrets.get(id), onChange: () => { this.view.knowledgeIndex = structuredClone(this.knowledge.status); this.changed(false); } });
     this.attachments = new Attachments(options.home);
     if (process.env.DRAGON_PERF === '1') (globalThis as any).__dragonPerf = { changes: 0, saves: 0, broadcasts: 0, startedAt: Date.now() };
     this.view = { codexCatalog: { status: 'idle', models: [] }, resolvedTheme: this.state.settings.theme === 'dark' ? 'dark' : 'light', revision: 0, backends: { dragon: { state: 'stopped', message: 'Dragon 待连接' }, codex: { state: 'stopped', message: 'Codex 待连接' } }, mcp: [], quota: emptyQuota(), account: '尚未连接', skin: null, petView: 'hidden', animationStartedAt: Date.now(), version: options.version ?? packageInfo.version };
@@ -334,7 +334,7 @@ export class Runtime extends EventEmitter {
       }
       case 'mcp.delete': this.idleSettings(); this.state.settings.mcp = this.state.settings.mcp.filter(v => v.id !== action.id); this.secrets.remove(`mcp:${action.id}`); await this.dragon.dispose(); break;
       case 'mcp.connect': this.idleSettings(); await this.dragon.reconnectMcp(); return;
-      case 'memory.save': { if (!action.text.trim()) return; const id = action.id ?? randomUUID(); this.state.memory = [...this.state.memory.filter(m => m.id !== id), { id, text: action.text.trim().slice(0, 16000), tags: action.tags, createdAt: Date.now() }]; break; }
+      case 'memory.save': { if (!action.text.trim()) return; const id = action.id ?? randomUUID(); this.state.memory = [...this.state.memory.filter(m => m.id !== id), { id, text: action.text.trim().slice(0, 16000), tags: action.tags, createdAt: Date.now() }]; this.changed(); return true; }
       case 'memory.delete': this.state.memory = this.state.memory.filter(m => m.id !== action.id); break;
       case 'assistant.preferences.save': this.state.settings.assistant = validAssistantPreferences(action.preferences); break;
       case 'appearance.save': {const old=this.state.settings.appearance??structuredClone(DEFAULT_APPEARANCE);this.state.settings.appearance={...old,...appearanceValues({...old,...action.values}),tab:action.tab&&['desk','behavior','library','make'].includes(action.tab)?action.tab:old.tab};break;}
@@ -570,11 +570,12 @@ export class Runtime extends EventEmitter {
       this.finalizePlanRun(s, runId);
       s.pending = []; this.runs.delete(s.id); s.updatedAt = Date.now(); this.changed(); this.flushPersistence(); await host.dispose();
       for (const [key, scope] of this.scopes) if (key.startsWith(s.id + ':')) { this.scopes.delete(key); await scope.host.dispose(); }
-      if (s.status === 'completed' && s.mode !== 'plan' && this.knowledge.settings.enabled && s.knowledgeIds?.length) {
+      const memoryTarget = s.knowledgeMemoryId ?? (s.knowledgeIds?.length === 1 ? s.knowledgeIds[0] : undefined);
+      if (s.status === 'completed' && s.mode !== 'plan' && this.knowledge.settings.enabled && memoryTarget && s.knowledgeIds?.includes(memoryTarget)) {
         const answer = s.messages.filter(message => message.runId === runId && message.role === 'assistant').at(-1)?.text;
         if (answer) {
           const evidence = s.tools.filter(tool => tool.runId === runId && tool.status === 'completed' && tool.exitCode === 0).map(tool => tool.id).slice(0,15);
-          void this.knowledge.analyzeTurn(s.knowledgeIds[0], s.id, text, answer, evidence).catch(() => undefined);
+          void this.knowledge.analyzeTurn(memoryTarget, s.id, text, answer, evidence).catch(() => undefined);
         }
       }
       if(s.status==='completed')this.drainQueue(s.id);else {for(const q of this.state.petChat?.queue??[])if(q.sessionId===s.id)this.petQueueArmed.delete(q.commandId);this.changed();}
@@ -612,6 +613,8 @@ export class Runtime extends EventEmitter {
         if (action.password) await this.secrets.set('knowledge:postgres', action.password);
         if (action.dashscopeKey) await this.secrets.set('knowledge:dashscope', action.dashscopeKey);
         await this.knowledge.close();
+        this.knowledge.status = { state: 'idle', done: 0, total: 0, errors: [] };
+        this.view.knowledgeIndex = undefined;
         this.state.settings.knowledge = { ...next };
         this.changed();
         this.flushPersistence();
@@ -638,6 +641,8 @@ export class Runtime extends EventEmitter {
         for (const session of this.state.sessions) {
           if (!session.knowledgeIds?.includes(libraryId)) continue;
           session.knowledgeIds = session.knowledgeIds.filter(id => id !== libraryId);
+          if (session.knowledgeMemoryId === libraryId) session.knowledgeMemoryId = undefined;
+          session.knowledgeSearches = session.knowledgeSearches?.filter(item => !item.hits.some(hit => hit.libraryId === libraryId));
           if (session.knowledgeRunIds?.length) {
             session.nativeId = undefined;
             session.nativeTurnId = undefined;
@@ -668,15 +673,26 @@ export class Runtime extends EventEmitter {
           session.nativeTurnId = undefined;
         }
         session.knowledgeIds = ids;
+        if (session.knowledgeMemoryId && !ids.includes(session.knowledgeMemoryId)) session.knowledgeMemoryId = undefined;
+        session.knowledgeSearches = session.knowledgeSearches?.filter(item => item.hits.every(hit => ids.includes(hit.libraryId)));
         this.changed();
         return true;
+      }
+      case 'knowledge.memoryTarget': {
+        const session = this.session(action.sessionId);
+        if (session.readOnly || isBusy(session)) throw new Error('请在空闲会话中更改记忆目标。');
+        if (action.libraryId && !session.knowledgeIds?.includes(uuid(action.libraryId))) throw new Error('请先关联知识库。');
+        session.knowledgeMemoryId = action.libraryId;
+        this.changed(); return true;
       }
       case 'knowledge.cloudRevoke': {
         this.idleSettings();
         const libraryId = uuid(action.libraryId);
         await this.knowledge.revokeCloud(libraryId);
         for (const session of this.state.sessions) {
-          if (!session.knowledgeIds?.includes(libraryId) || !session.knowledgeRunIds?.length) continue;
+          if (!session.knowledgeIds?.includes(libraryId)) continue;
+          session.knowledgeSearches = session.knowledgeSearches?.filter(item => !item.hits.some(hit => hit.libraryId === libraryId));
+          if (!session.knowledgeRunIds?.length) continue;
           session.nativeId = undefined;
           session.nativeTurnId = undefined;
         }
@@ -684,7 +700,7 @@ export class Runtime extends EventEmitter {
         this.flushPersistence();
         return true;
       }
-      case 'knowledge.preview': return this.knowledge.search([uuid(action.libraryId)],action.query.slice(0,1000),action.depth,'',AbortSignal.timeout(120000));
+      case 'knowledge.preview': return this.knowledge.search([uuid(action.libraryId)],action.query.slice(0,1000),action.depth,'',AbortSignal.timeout(120000),action.mode,action.maxHops===2?2:1);
       case 'knowledge.openSource': {
         const ids = action.sessionId ? this.session(action.sessionId).knowledgeIds ?? [] : action.libraryId ? [uuid(action.libraryId)] : [];
         const source = await this.knowledge.sourceFile(ids,uuid(action.chunkId));
@@ -718,7 +734,9 @@ export class Runtime extends EventEmitter {
       if (name === 'knowledge_sources') return toolData(libraries.map(library => ({ id: library.id, name: library.name, provider: library.provider })));
       if (name === 'memory_propose') {
         if (agent.grant.mode === 'plan' || agent.parentId) return { success: false, errorKind: 'denied', contentItems: [{ type: 'inputText', text: '当前任务不能提交记忆。' }] };
-        const proposed = await this.knowledge.propose(ids[0],id,args.kind,args.text,JSON.stringify({ runId: session.runId, kind: 'agent-proposal' }));
+        const target = session.knowledgeMemoryId ?? (ids.length === 1 ? ids[0] : undefined);
+        if (!target || !ids.includes(target)) return { success: false, errorKind: 'denied', contentItems: [{ type: 'inputText', text: '请先选择对话的项目记忆目标库。' }] };
+        const proposed = await this.knowledge.propose(target,id,args.kind,args.text,JSON.stringify({ runId: session.runId, kind: 'agent-proposal' }));
         return toolData({ status: proposed ? '待审核' : '没有新增候选，内容重复、无效或含敏感信息。' });
       }
       if (agent.grant.approvalMode === 'ask' && !await this.dragon.approveTool(agent,'读取知识库',String(args.query ?? args.id ?? ''))) {
@@ -755,8 +773,13 @@ export class Runtime extends EventEmitter {
           for (const hit of data.hits) records.set(agent.runId + ':' + hit.id,
             { runId: agent.runId, id: hit.id, label: hit.label, locator: hit.locator });
           session.knowledgeCitations = [...records.values()].slice(-80);
+          const { trace, ...summary } = data;
+          session.knowledgeSearches = [...(session.knowledgeSearches ?? []), {
+            id: randomUUID(), runId: agent.runId, trace, durationMs: data.durationMs, candidates: data.candidates, queries: data.queries,
+            hits: data.hits.map(({id,libraryId,label,locator}) => ({id,libraryId,label,locator})),
+          }].slice(-24);
           this.changed();
-          return toolData({ ...data, hits: citations, contentIsReference: true },scopesFor(data.hits));
+          return toolData({ ...summary, hits: citations, strategy: trace.strategy, rounds: trace.rounds.length, stop: trace.stop, contentIsReference: true },scopesFor(data.hits));
         }
       }
       return { success: false, errorKind: 'denied', contentItems: [{ type: 'inputText', text: '未获准将知识片段发送给当前模型。' }] };

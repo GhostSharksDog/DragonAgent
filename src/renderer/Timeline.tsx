@@ -34,11 +34,10 @@ function groupOperations(items:Item[]):DisplayItem[]{
 const states:Record<ToolEvent['status'],string>={queued:'等待执行',approval:'等待批准',running:'正在执行',completed:'已完成',declined:'已拒绝',error:'执行失败',cancelled:'已停止',unknown:'结果未知'};
 function operationKind(tool:ToolEvent){return /terminal|powershell|command/i.test(tool.name)?'command':/files_(write|move|copy)|fileChange/.test(tool.name)?'edit':/files_(read|search|list)/.test(tool.name)?'read':'tool';}
 function Operations({tools,session,act,renderRequest}:{tools:ToolEvent[];session:AgentSession;act(a:Action):Promise<unknown>;renderRequest(r:PendingRequest):React.ReactNode}){
-  // 执行中的单次失败先不打扰：模型通常会自动换方法重试，最后仍失败才在结果说明里交代。
-  const visible=tools.filter(t=>t.status!=='error');
+  const visible=tools;
   if(!visible.length)return null;
   const editing=visible.some(t=>operationKind(t)==='edit'),commands=visible.some(t=>operationKind(t)==='command');
-  const active=visible.some(t=>['queued','running','approval'].includes(t.status)),issues=visible.filter(t=>['unknown','declined'].includes(t.status)).length;
+  const active=visible.some(t=>['queued','running','approval'].includes(t.status)),issues=visible.filter(t=>['unknown','declined','error'].includes(t.status)).length;
   const summary=editing&&commands?'编辑了文件并运行了命令':commands?'运行了命令':editing?'编辑了文件':'使用了工具';
   return <section className="operations-block"><details className="operations-group"><summary><Icon name={editing?'edit':'terminal'} size={15}/><span>{active?'正在处理操作':summary}</span><Icon name="chevron" size={12}/>{issues>0&&<small className="operations-issue">{issues} 项需处理</small>}</summary>
     <div className="operations-list">{visible.map(tool=>{
@@ -119,9 +118,10 @@ export function Timeline({ session, act, compact=false, renderRequest }: { sessi
       <div className="message-content">{item.message.attachments?.length?<div className="attachment-strip">{item.message.attachments.map(a=><span className="attachment-chip" key={a.id}>{a.name}</span>)}</div>:null}
       <RichText text={item.message.text} sessionId={session.id} files={session.artifacts} act={act}/></div>
       {item.message.role === 'assistant' && !item.message.partial && session.knowledgeCitations?.some(source => source.runId === item.message?.runId) &&
-        <details className="knowledge-citations"><summary>本轮检索来源</summary>
+        <details className="knowledge-citations"><summary><Icon name="search" size={15}/> 已检索 {session.knowledgeCitations.filter(source => source.runId === item.message?.runId).length} 个片段</summary>
           {session.knowledgeCitations.filter(source => source.runId === item.message?.runId).map(source =>
             <button key={source.id} className="plain" onClick={() => void act({type:'knowledge.openSource',sessionId:session.id,chunkId:source.id})}>{source.label} · {source.locator}</button>)}
+          {session.knowledgeSearches?.filter(search => search.runId === item.message?.runId).map(search => <p key={search.id} className="hint">{search.trace.strategy} · {search.trace.rounds.length} 轮扩展 · {search.candidates} 个候选 · {search.durationMs} ms</p>)}
         </details>}
       <div className="message-actions">{item.message.role==='user'&&<time dateTime={new Date(item.message.createdAt).toISOString()} title={new Date(item.message.createdAt).toLocaleString('zh-CN')}>{new Date(item.message.createdAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}</time>}{item.message.role==='user'&&item.message.id===lastUser&&<EditMessage key={item.message.id} message={item.message} session={session} act={act}/>}</div>
     </article>}</div>)}

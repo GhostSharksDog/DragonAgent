@@ -1,3 +1,6 @@
+import { windowSnapshot, type WindowKind } from './window-snapshot';
+import type { Snapshot } from '../shared/contracts';
+import { diffSnapshot } from '../shared/snapshot-patch';
 import {StudioManager} from './studio/manager';
 import type {StudioAction} from '../shared/studio';
 import { IllustrationManager } from './illustration/manager';
@@ -30,6 +33,7 @@ let workshop: WorkshopManager;
 let illustration: IllustrationManager;
 let quitting = false;
 const windows = new Set<BrowserWindow>();
+const windowKinds = new WeakMap<BrowserWindow, WindowKind>();
 const root = path.resolve(__dirname, '..');
 const branding = path.join(root, 'assets/branding');
 async function open(url: string) { const value = new URL(url); if (!['https:', 'http:'].includes(value.protocol)) throw new Error('只允许打开网页链接。'); await shell.openExternal(value.href); }
@@ -39,7 +43,7 @@ function createWindow(kind: 'workbench' | 'pet' | 'bubble') {
   const transparent = kind !== 'workbench';
   const theme = runtime.view.resolvedTheme, colors = theme === 'dark' ? { background: '#1e1b25', symbol: '#e4ddef' } : { background: '#f6f7f9', symbol: '#20242e' };
   const win = new BrowserWindow({ ...(transparent ? {} : { titleBarStyle: 'hidden' as const, titleBarOverlay: { color: runtime.state.settings.wallpaper ? '#00000000' : colors.background, symbolColor: colors.symbol, height: 36 } }), icon: path.join(branding, 'dragon.ico'), width: kind === 'workbench' ? 1260 : kind === 'pet' ? PET_WIDTH : 390, height: kind === 'workbench' ? 850 : kind === 'pet' ? PET_HEIGHT : 460, minWidth: kind === 'workbench' ? 850 : undefined, minHeight: kind === 'workbench' ? 600 : undefined, title: 'DragonAgent', show: false, frame: !transparent, transparent, backgroundColor: transparent ? '#00000000' : colors.background, resizable: !transparent, hasShadow: !transparent, skipTaskbar: transparent, alwaysOnTop: transparent, autoHideMenuBar: true, webPreferences: { preload: path.join(root, 'main/preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: kind !== 'pet' } });
-  windows.add(win); win.on('closed', () => windows.delete(win));
+  windows.add(win); windowKinds.set(win,kind); win.on('closed', () => windows.delete(win));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.webContents.on('will-frame-navigate', event => { if (!event.isMainFrame && !event.url.startsWith('artifact:')) event.preventDefault(); });
@@ -325,12 +329,22 @@ else {
   setTimeout(() => { if (target && !target.isDestroyed()) target.flashFrame(false); }, 4000);
 });
 let snapshotTimer: NodeJS.Timeout | undefined;
+const lastSnapshots = new Map<WindowKind,Snapshot>();
 const broadcastSnapshot = () => {
   if (quitting) return;
   syncTheme();
   const state = runtime.snapshot();
   const perf = (globalThis as any).__dragonPerf; if (perf) perf.broadcasts += 1;
-  for (const win of windows) if (!win.isDestroyed()) win.webContents.send('dragon:state', state);
+  for (const win of windows) {
+    if (win.isDestroyed()) continue;
+    const kind = windowKinds.get(win) ?? 'workbench';
+    const next = windowSnapshot(state,kind);
+    const previous = lastSnapshots.get(kind);
+    if (previous?.revision === next.revision) continue;
+    lastSnapshots.set(kind,next);
+    if (previous) win.webContents.send('dragon:patch',diffSnapshot(previous,next));
+    else win.webContents.send('dragon:state',next);
+  }
 };
 runtime.on('change', () => {
   if (process.env.DRAGON_PERF_BASELINE === '1') { broadcastSnapshot(); return; }
@@ -347,7 +361,7 @@ runtime.on('change', () => {
   snapshotTimer = setTimeout(() => { snapshotTimer = undefined; broadcastSnapshot(); }, 60);
 });
     const valid = (sender: Electron.WebContents) => [...windows].some(w => w.webContents === sender);
-    ipcMain.handle('dragon:snapshot', event => { if (!valid(event.sender)) throw new Error('未知窗口。'); return runtime.snapshot(); });
+    ipcMain.handle('dragon:snapshot', event => { if (!valid(event.sender)) throw new Error('未知窗口。'); const window = BrowserWindow.fromWebContents(event.sender); return windowSnapshot(runtime.snapshot(),window && windowKinds.get(window) || 'workbench'); });
     ipcMain.handle('dragon:action', (event, value: Action) => { if (!valid(event.sender)) throw new Error('未知窗口。'); return action(value); });
     if (process.env.DRAGON_SMOKE === '1') { await runtime.dragon.start(); console.log('DRAGON_DESKTOP_READY'); setTimeout(() => app.quit(), 2000); }
     if (process.argv.includes('--verify-online')) {

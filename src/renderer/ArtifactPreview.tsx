@@ -1,9 +1,10 @@
+import { FileMark } from './Brand';
 import React from 'react';
 import type { Action, AgentSession, FileArtifact, Snapshot } from '../shared/contracts';
 import { RichText, CopyButton } from './RichText';
 import { ImageCard } from './ImageCard';
 export function ArtifactCard({file,sessionId,act}:{file:FileArtifact;sessionId:string;act(a:Action):Promise<unknown>}) {
-  return <article className="artifact-card"><button className="artifact-open" title={file.path} onClick={()=>void act({type:'artifact.preview',sessionId,artifactId:file.id})}><strong>{file.name}</strong><span>{file.mime} · {(file.size/1024).toFixed(1)} KB</span></button><div className="actions"><button className="plain" onClick={()=>void act({type:'artifact.save',sessionId,artifactId:file.id})}>另存</button><button className="plain" onClick={()=>void act({type:'artifact.reveal',sessionId,artifactId:file.id})}>定位</button></div></article>;
+  return <article className="artifact-card"><button className="artifact-open" title={file.path} onClick={()=>void act({type:'artifact.preview',sessionId,artifactId:file.id})}><FileMark name={file.name}/><strong>{file.name}</strong><span>{file.mime} · {(file.size/1024).toFixed(1)} KB</span></button><div className="actions"><button className="plain" onClick={()=>void act({type:'artifact.save',sessionId,artifactId:file.id})}>另存</button><button className="plain" onClick={()=>void act({type:'artifact.reveal',sessionId,artifactId:file.id})}>定位</button></div></article>;
 }
 export function ArtifactPreview({state,session,act}:{state:Snapshot;session:AgentSession;act(a:Action):Promise<unknown>}) {
   const preview=state.artifactPreview, file=preview?.artifact;

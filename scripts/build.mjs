@@ -18,10 +18,13 @@ await Promise.all([
 ]);
 // 静态资源在其它构建完成后串行复制，避免与 Vite/并行任务竞争导致内置桌宠缺失却仍构建成功。
 await cp('assets', 'dist/assets', { recursive: true, filter: source => !source.endsWith('Node.txt') });
+await mkdir('dist/assets/licenses', { recursive: true });
+await cp('node_modules/lucide-react/LICENSE', 'dist/assets/licenses/lucide.txt');
 for (const folder of ['silver-dragon-frames', 'blue-fish']) {
   await access(path.join('dist/assets/skins', folder, 'skin.json')).catch(() => { throw new Error(`构建缺少内置桌宠素材：${folder}/skin.json`); });
 }
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'packages/agent-core/tsconfig.build.json'], { stdio: 'inherit' });
+execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'packages/knowledge-core/tsconfig.build.json'], { stdio: 'inherit' });
 if (process.platform === 'win32') {
   const compiler = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   const output = path.join(root, 'dist', 'runtime', 'sandbox', 'CommandSandbox.exe');

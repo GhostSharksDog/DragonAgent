@@ -62,6 +62,8 @@ export interface PendingRequest {
 }
 export interface AgentSession {
   knowledgeIds?: string[];
+  knowledgeMemoryId?: string;
+  knowledgeSearches?: import("./knowledge").KnowledgeSearchRecord[];
   knowledgeRunIds?: string[];
   knowledgeCitations?: { runId: string; id: string; label: string; locator: string }[];
   mode?:'execute'|'plan'; planArmed?:boolean; handoff?:string; plans?:import('./planning').PlanVersion[];
@@ -90,6 +92,7 @@ export interface ArtifactPreview { offset?:number; nextOffset?:number; page?:num
 export interface ProviderBalance { profileId: string; status: 'loading' | 'ready' | 'error' | 'unsupported'; available?: boolean; updatedAt?: number; error?: string; balances: { currency: string; total: string; granted: string; toppedUp: string }[] }
 export interface BackendState { state: 'stopped' | 'starting' | 'ready' | 'error'; message: string }
 export interface Snapshot {
+  knowledgeIndex?: import("./knowledge").KnowledgeIndexStatus;
   studio?:import('./studio').StudioSnapshot;
   illustration?: import('./illustration').IllustrationSnapshot;
   petChat?: {sessionId?:string;pinned?:boolean;draft?:string;notice?:string;attachments?:ChatAttachment[];queue?:{commandId:string;sessionId:string;text:string;attachments?:ChatAttachment[]}[]};
@@ -195,7 +198,7 @@ export type Action = import('./studio').StudioAction | import('./knowledge').Kno
   | { type: 'quota.refresh' }
   | { type: 'codex.login' }
   | { type: 'external.open'; url: string };
-export interface DragonBridge { snapshot(): Promise<Snapshot>; action(action: Action): Promise<unknown>; subscribe(listener: (state: Snapshot) => void): () => void; filePath(file: File): string }
+export interface DragonBridge { snapshot(): Promise<Snapshot>; action(action: Action): Promise<unknown>; subscribe(listener: (state: Snapshot) => void): () => void; subscribePatch?(listener: (patch: import('./snapshot-patch').SnapshotPatch) => void): () => void; filePath(file: File): string }
 declare global { interface Window { dragon: DragonBridge } }
 
 export function contextPolicy(profile: Pick<ModelProfile, 'contextWindow' | 'maxOutput'>) {

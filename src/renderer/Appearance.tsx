@@ -15,7 +15,7 @@ export function readableAccent(hex:string,dark:boolean){
 }
 export function applyAppearance(values:Partial<AppearanceValues>,wallpaper?:Snapshot['settings']['wallpaper']){
  const root=document.documentElement,a=appearanceValues(values),set=(key:string,value:string)=>root.style.setProperty(key,value);
- set('--wallpaper-fit',a.fit);set('--wallpaper-position',`${a.x}% ${a.y}%`);set('--wallpaper-output',`${a.output*100}%`);set('--wallpaper-header',`${a.header*100}%`);set('--wallpaper-selection',`${a.selection*100}%`);set('--reading-size',`${a.fontSize}px`);root.dataset.density=a.density;
+ set('--wallpaper-fit',a.fit);set('--wallpaper-position',`${a.x}% ${a.y}%`);set('--wallpaper-output',`${a.output*100}%`);set('--wallpaper-header',`${a.header*100}%`);set('--wallpaper-selection',`${a.selection*100}%`);set('--reading-size',`${a.fontSize}px`);root.dataset.density=a.density;root.dataset.motion=a.motion??'system';
  if(a.customAccent){const accent=readableAccent(a.customAccent,root.dataset.theme==='dark');set('--purple',accent);set('--soft',`color-mix(in srgb, ${accent} 13%, var(--panel))`);}else{root.style.removeProperty('--purple');root.style.removeProperty('--soft');}
  if(wallpaper){set('--wallpaper-opacity',String(wallpaper.opacity));set('--wallpaper-blur',`${wallpaper.blur}px`);set('--wallpaper-dim',String(wallpaper.dim));}
 }

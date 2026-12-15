@@ -55,7 +55,7 @@ try {
       overflow: getComputedStyle(root).display,
     };
   });
-  assert.match(bar.text, /上下文 \d+(\.\d+)?%/, '应显示当前上下文占用');
+  assert.match(bar.text, /\d+(\.\d+)?%/, '应显示当前上下文占用');
   assert.match(bar.text, /1\.3K tokens/, '应显示本任务累计 Token');
   assert.match(bar.text, /缓存 75%/, '应按缓存读取/输入显示命中率');
   assert.ok(bar.height >= 24 && bar.height < 60, `状态条高度应紧凑，实际 ${bar.height}`);
