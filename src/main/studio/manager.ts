@@ -5,7 +5,7 @@ import path from 'node:path';
 import {randomUUID,randomInt,createHash} from 'node:crypto';
 import sharp from 'sharp';
 import {HttpModelAdapter} from '../../../packages/agent-core/src';
-import {loadSkin} from '../../pet/main/skin';
+import {loadSkin,validGait} from '../../pet/main/skin';
 import type {SkinData,SkinManifest} from '../../pet/shared/types';
 import type {ModelProfile} from '../../shared/contracts';
 import {MOTIONS,type MotionKey} from '../../shared/workshop';
@@ -31,6 +31,14 @@ export class StudioManager {
  async init(){
   this.state.settings.hasKey=!!await this.host.key();
   for(const folder of ['silver-dragon-frames','blue-fish'])if(!this.state.skins.some(s=>s.id==='builtin-'+folder)){try{const item=await importSkin(this.root,path.join(this.host.binaries,'assets/skins',folder),'directory','builtin');const dir=inside(this.root,'skins/'+item.id),newId='builtin-'+folder;await (await import('node:fs/promises')).rename(dir,inside(this.root,'skins/'+newId));item.id=newId;item.baseUrl=studioUrl('skins/'+newId+'/');const first=item.manifest.animations.idle?.frames[0];item.thumbnail=first?studioUrl('skins/'+newId+'/'+first):undefined;this.state.skins.push(item);await this.preview(item);}catch(e){this.state.error='内置桌宠读取失败：'+(e as Error).message;}}
+  const fish = this.state.skins.find(skin => skin.id === 'builtin-blue-fish');
+  if (fish && !fish.manifest.videos?.['walking-left']?.gait) {
+    const current = await loadSkin(path.join(this.host.binaries,'assets','skins','blue-fish','skin.json'));
+    for (const [key, video] of Object.entries(current.manifest.videos ?? {})) {
+      if (video.gait && fish.manifest.videos?.[key]?.file === video.file) fish.manifest.videos[key].gait = video.gait;
+    }
+    await saveSkin(this.root,fish);
+  }
   if(this.state.selectedSkinId)await this.applySkin(this.state.selectedSkinId).catch(e=>{this.state.error=String(e);});this.save();
  }
  private start(p:StudioProject,work:(signal:AbortSignal)=>Promise<void>){this.idle();const controller=new AbortController();this.state.busy=p.id;p.error=undefined;p.cancelled=false;const job={id:p.id,controller,done:Promise.resolve()};this.job=job;job.done=Promise.resolve().then(()=>work(controller.signal)).catch(e=>{p.status=controller.signal.aborted?'paused':'error';p.error=(e as Error).message;}).finally(()=>{if(this.job===job)this.job=undefined;this.state.busy=undefined;this.touch(p);});this.touch(p);return true;}
@@ -53,7 +61,12 @@ export class StudioManager {
    case 'studio.review':{const p=this.project(a.id);this.idle(p.id);const op=p.operations.find(o=>o.id===a.operationId);if(!op?.result||!op.quality?.passed)throw Error('请先解决技术检查问题，再确认外观');op.reviewed=a.accepted;this.touch(p);return true;}
    case 'studio.publish':return this.publish(this.project(a.id));
    case 'studio.skin.apply':return this.applySkin(a.id);
-   case 'studio.skin.edit':{this.idle();const s=this.skin(a.id);if(s.source==='builtin'||s.source==='legacy')throw Error('内置及历史素材只读，请导出后导入副本');if(a.name!==undefined){if(!a.name.trim()||a.name.length>100)throw Error('名称需为 1–100 字');s.name=a.name.trim();s.manifest.name=s.name;}if(a.anchor){if(![a.anchor.x,a.anchor.y].every(Number.isFinite)||a.anchor.x<0||a.anchor.x>s.manifest.width||a.anchor.y<0||a.anchor.y>s.manifest.height)throw Error('落脚点超出画布');s.manifest.anchor={...a.anchor};}await saveSkin(this.root,s);if(this.state.selectedSkinId===s.id)await this.applySkin(s.id);this.save();return true;}
+   case 'studio.skin.edit':{this.idle();const s=this.skin(a.id);if(s.source==='builtin'||s.source==='legacy')throw Error('内置及历史素材只读，请导出后导入副本');if(a.name!==undefined){if(!a.name.trim()||a.name.length>100)throw Error('名称需为 1–100 字');s.name=a.name.trim();s.manifest.name=s.name;}if(a.anchor){if(![a.anchor.x,a.anchor.y].every(Number.isFinite)||a.anchor.x<0||a.anchor.x>s.manifest.width||a.anchor.y<0||a.anchor.y>s.manifest.height)throw Error('落脚点超出画布');s.manifest.anchor={...a.anchor};}if (a.gait) {
+      const video = s.manifest.videos?.[a.gait.action];
+      if (!video || !/^(?:walking|running)-(?:left|right)$/.test(a.gait.action) || !validGait(a.gait.timing)) throw Error('视频动作或时间轴无效。');
+      video.gait = a.gait.timing;
+    }
+    await saveSkin(this.root,s);if(this.state.selectedSkinId===s.id)await this.applySkin(s.id);this.save();return true;}
    case 'studio.skin.delete':{this.idle();const s=this.skin(a.id);if(['builtin','legacy'].includes(s.source))throw Error('内置和历史素材不能删除');if(this.state.selectedSkinId===s.id)await this.applySkin('builtin-silver-dragon-frames');await rm(inside(this.root,'skins/'+s.id),{recursive:true,force:true});this.state.skins=this.state.skins.filter(v=>v!==s);this.save();return true;}
   }
  }

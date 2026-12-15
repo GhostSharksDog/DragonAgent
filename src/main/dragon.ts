@@ -6,6 +6,7 @@ import type { DynamicTool, ToolOutput } from '../pet/shared/tools';
 import { sanitizeDiagnostic } from '../pet/main/agent/transport';
 import { assistantPrompt } from '../shared/persona';
 import os from 'node:os';
+import { knowledgeService, materialScope } from '../shared/knowledge';
 export interface ToolBridge {
   bindTools(session: AgentSession, hooks: BackendHooks, signal: AbortSignal): Promise<DynamicTool[]>;
   callTool(session: AgentSession, name: string, args: unknown, callId: string): Promise<ToolOutput>;
@@ -16,13 +17,21 @@ export class DragonBackend implements AgentBackend, ToolBridge {
   private worker: import('electron').UtilityProcess | null = null;
   private starting: Promise<void> | null = null;
   private ready = false;
+  private heartbeat?: ReturnType<typeof setInterval>;
+  private lastHeartbeat = 0;
   private requests = new Map<string, { resolve(v: any): void; reject(e: Error): void; timer?: NodeJS.Timeout }>();
   private bindings = new Map<string, { session: AgentSession; hooks: BackendHooks; signal: AbortSignal }>();
   private incoming = new Map<string, AbortController>();
-  constructor(private options: { home: string; workerPath: string; settings(): AppSettings; key(id: string): Promise<string>; definitions(): DynamicTool[]; tool(agent: AgentRecord, name: string, args: unknown, signal: AbortSignal): Promise<ToolOutput>; state(v: BackendState): void; mcp(v: McpStatus): void; agent(sessionId: string, task: AgentTask): void }) {}
+  constructor(private options: { home: string; workerPath: string; settings(): AppSettings; key(id: string): Promise<string>; definitions(): DynamicTool[]; tool(agent: AgentRecord, name: string, args: unknown, signal: AbortSignal): Promise<ToolOutput>; state(v: BackendState): void; mcp(v: McpStatus): void; agent(sessionId: string, task: AgentTask): void; knowledgeAllowed?(libraryId: string, service: string): Promise<boolean> }) {}
   async start() { if (this.ready) return; if (!this.starting) this.starting = this.boot().finally(() => { this.starting = null; }); return this.starting; }
   async checkpoint(sessionId: string, checkpoint: string) { await this.start(); await this.rpc('checkpoint',{sessionId,checkpoint}); }
   async restore(sessionId: string, checkpoint: string) { await this.start(); await this.rpc('restore',{sessionId,checkpoint}); }
+  async executionEvents(sessionId: string) { await this.start(); return this.rpc('events', { sessionId }); }
+  async reconcileExecution(input: { sessionId: string; runId: string; agentId: string; callId: string; outcome: string }) {
+    await this.start();
+    return this.rpc('reconcile', input);
+  }
+  async deleteSession(sessionId: string) { await this.start(); await this.rpc('delete', { sessionId }); }
   async reconnectMcp() {
     if (!this.ready) return this.start();
     const servers = await Promise.all(this.options.settings().mcp.map(async s => ({ ...s, key: await this.options.key(`mcp:${s.id}`) })));
@@ -42,10 +51,21 @@ export class DragonBackend implements AgentBackend, ToolBridge {
       for (const p of settings.profiles) keys[p.id] = await this.options.key(`profile:${p.id}`);
       const mcp = await Promise.all(settings.mcp.map(async s => ({ ...s, key: await this.options.key(`mcp:${s.id}`) })));
       await this.rpc('init', { home: this.options.home, definitions: this.options.definitions(), profiles: settings.profiles, selectedProfile: settings.selectedProfile, keys, mcp });
+      this.lastHeartbeat = Date.now();
+      this.heartbeat = setInterval(() => {
+        if (worker !== this.worker) return;
+        if (Date.now() - this.lastHeartbeat >= 30_000) {
+          this.failed(new Error('Dragon 内核已失联，正在执行的操作需要核实结果。'));
+          worker.kill();
+          return;
+        }
+        void this.rpc('ping', {}, 5000).then(() => { if (worker === this.worker) this.lastHeartbeat = Date.now(); }, () => {});
+      }, 5000);
+      this.heartbeat.unref();
       this.ready = true; this.options.state({ state: 'ready', message: 'Dragon 自研内核已就绪' });
     } catch (error) { this.failed(error as Error); worker.kill(); throw error; }
   }
-  private failed(error: Error) { this.ready = false; this.worker = null; for (const p of this.requests.values()) { clearTimeout(p.timer); p.reject(error); } this.requests.clear(); for (const c of this.incoming.values()) c.abort(); this.incoming.clear(); this.options.state({ state: 'error', message: sanitizeDiagnostic(error.message) }); }
+  private failed(error: Error) { error.name = 'WorkerInterrupted'; clearInterval(this.heartbeat); this.ready = false; this.worker = null; for (const p of this.requests.values()) { clearTimeout(p.timer); p.reject(error); } this.requests.clear(); for (const c of this.incoming.values()) c.abort(); this.incoming.clear(); this.options.state({ state: 'error', message: sanitizeDiagnostic(error.message) }); }
   private rpc(method: string, params: unknown, timeout = 90000): Promise<any> {
     if (!this.worker) return Promise.reject(new Error('Dragon 内核未启动。'));
     const id = randomUUID(); return new Promise((resolve, reject) => { const timer = timeout ? setTimeout(() => { this.requests.delete(id); reject(new Error(`内核操作超时：${method}`)); }, timeout) : undefined; this.requests.set(id, { resolve, reject, timer }); this.worker!.postMessage({ id, method, params }); });
@@ -80,12 +100,17 @@ export class DragonBackend implements AgentBackend, ToolBridge {
     if (e.type === 'compacted') b.hooks.notice('上下文已压缩；完整原始记录保存在本地。');
     if (e.type === 'notice') b.hooks.notice(e.text);
   }
-  async run(session: AgentSession, prompt: string, hooks: BackendHooks, signal: AbortSignal, limits?: AppSettings['limits']) {
+  async run(session: AgentSession, prompt: string, hooks: BackendHooks, signal: AbortSignal, limits?: AppSettings['limits'], resume = false) {
+    const profile = this.options.settings().profiles.find(value => value.id === session.profileId);
+    const service = profile ? knowledgeService(profile.baseUrl) : '';
+    const materialScopes = (await Promise.all((session.knowledgeIds ?? []).map(async id =>
+      service.startsWith('local:') || service && await this.options.knowledgeAllowed?.(id,service).catch(() => false)
+        ? materialScope(id,service) : undefined))).filter((scope): scope is string => !!scope);
     await this.start(); signal.throwIfAborted(); this.bindings.set(session.id, { session, hooks, signal });
     const cancel = () => { void this.cancel(session).catch(() => undefined); }; signal.addEventListener('abort', cancel, { once: true });
     try {
       const effort = ['none','low','high','max'].includes(session.reasoningEffort ?? '') ? session.reasoningEffort : undefined;
-      const result = await this.rpc('run', { sessionId: session.id, runId: session.runId, profileId: session.profileId, prompt, goal:session.plans?.find(p=>p.execution?.runId===session.runId)?.plan.goal??(session.collaborationState?.stage==='executing'?session.collaborationState.plan?.goal:undefined), steps:session.plans?.find(p=>p.execution?.runId===session.runId)?.plan.steps.map(step=>({id:step.id,title:step.title,dependsOn:step.dependsOn,status:'pending',evidenceRefs:[],checks:step.checks.map(description=>({kind:'manual',description}))}))??(session.collaborationState?.stage==='executing'?session.collaborationState.plan?.steps.map(step=>({id:step.id,title:step.title,dependsOn:step.dependsOn,status:'pending',evidenceRefs:[],checks:step.checks.map(description=>({kind:'manual',description}))})):undefined), system: assistantPrompt(this.options.settings().assistant) + (session.mode==='plan'?'\n'+PLAN_PROMPT:'\n当前为执行模式；先前计划模式的限制已结束，按照用户确认的计划及当前权限执行。') + `\n当前权限等级：${session.permissionMode ?? 'ask'}。auto 自动批准已授权范围内的操作，full 允许其他目录和网站。`, grant: sessionGrant(session), limits: limits ?? this.options.settings().limits, compact: prompt === '/compact', reasoningEffort: effort }, 0);
+      const result = await this.rpc('run', { sessionId: session.id, runId: session.runId, profileId: session.profileId, prompt, resume, goal:session.plans?.find(p=>p.execution?.runId===session.runId)?.plan.goal??(session.collaborationState?.stage==='executing'?session.collaborationState.plan?.goal:undefined), steps:session.plans?.find(p=>p.execution?.runId===session.runId)?.plan.steps.map(step=>({id:step.id,title:step.title,dependsOn:step.dependsOn,status:'pending',evidenceRefs:[],checks:step.checks.map(description=>({kind:'manual',description}))}))??(session.collaborationState?.stage==='executing'?session.collaborationState.plan?.steps.map(step=>({id:step.id,title:step.title,dependsOn:step.dependsOn,status:'pending',evidenceRefs:[],checks:step.checks.map(description=>({kind:'manual',description}))})):undefined), system: assistantPrompt(this.options.settings().assistant) + (session.mode==='plan'?'\n'+PLAN_PROMPT:'\n当前为执行模式；先前计划模式的限制已结束，按照用户确认的计划及当前权限执行。') + `\n当前权限等级：${session.permissionMode ?? 'ask'}。auto 自动批准已授权范围内的操作，full 允许其他目录和网站。`, grant: { ...sessionGrant(session), materialScopes }, limits: limits ?? this.options.settings().limits, compact: prompt === '/compact', reasoningEffort: effort }, 0);
       if (result.status === 'paused') { const error = new Error(result.error ?? '达到调用预算'); error.name = 'BudgetExceeded'; throw error; }
       if (result.status === 'error') throw new Error(result.error ?? 'Agent 执行失败。');
     } finally { signal.removeEventListener('abort', cancel); this.bindings.delete(session.id); }
@@ -98,5 +123,5 @@ export class DragonBackend implements AgentBackend, ToolBridge {
   async unbindTools(session: AgentSession) { this.bindings.delete(session.id); if (this.worker) await this.rpc('unbind', { id: session.id }); }
   async cancel(session: AgentSession, agentId?: string) { if (this.worker) await this.rpc('cancel', { sessionId: session.id, agentId }); }
   async approveTool(agent: AgentRecord, title: string, details: string): Promise<boolean> { return this.rpc('approveTool', { sessionId: agent.sessionId, agentId: agent.id, title, details }, 0); }
-  async dispose() { if (!this.worker) return; const worker = this.worker; await this.rpc('dispose', {}, 5000).catch(() => undefined); this.worker = null; this.ready = false; worker.kill(); for (const p of this.requests.values()) { clearTimeout(p.timer); p.reject(new Error('内核已关闭。')); } this.requests.clear(); this.options.state({ state: 'stopped', message: 'Dragon 内核未启动' }); }
+  async dispose() { clearInterval(this.heartbeat); if (!this.worker) return; const worker = this.worker; await this.rpc('dispose', {}, 5000).catch(() => undefined); this.worker = null; this.ready = false; worker.kill(); for (const p of this.requests.values()) { clearTimeout(p.timer); p.reject(new Error('内核已关闭。')); } this.requests.clear(); this.options.state({ state: 'stopped', message: 'Dragon 内核未启动' }); }
 }

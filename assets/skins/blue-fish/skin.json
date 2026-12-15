@@ -12,17 +12,21 @@
       "file": "idle.webm"
     },
     "walking-left": {
-      "file": "walk-left.webm"
+      "file": "walk-left.webm",
+      "gait": { "loopStart": 1.583, "loopEnd": 7.5, "stopEnd": 8.5, "stride": 1 }
     },
     "walking-right": {
       "file": "walk-left.webm",
+      "gait": { "loopStart": 1.583, "loopEnd": 7.5, "stopEnd": 8.5, "stride": 1 },
       "flipX": true
     },
     "running-left": {
-      "file": "run.webm"
+      "file": "run.webm",
+      "gait": { "loopStart": 0, "loopEnd": 9.958, "stride": 1 }
     },
     "running-right": {
       "file": "run.webm",
+      "gait": { "loopStart": 0, "loopEnd": 9.958, "stride": 1 },
       "flipX": true
     },
     "thinking": {

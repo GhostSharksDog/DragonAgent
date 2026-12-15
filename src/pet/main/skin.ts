@@ -1,8 +1,15 @@
 import fs from 'node:fs/promises';
+import type { GaitTiming } from '../shared/locomotion';
 import path from 'node:path';
 import type { SkinAnimation, SkinData, SkinManifest } from '../shared/types';
 import { RIG_ROLES, rigFiles, validateRigImageSize, type RigDefinition } from '../shared/rig';
 const imageExtension = /\.(png|webp)$/i;
+export function validGait(gait: GaitTiming) {
+  return !!gait && Number.isFinite(gait.loopStart) && Number.isFinite(gait.loopEnd)
+    && gait.loopStart >= 0 && gait.loopEnd - gait.loopStart >= .125 && gait.loopEnd <= 60
+    && (gait.stopEnd === undefined || (Number.isFinite(gait.stopEnd) && gait.stopEnd > gait.loopEnd && gait.stopEnd <= 60))
+    && Number.isFinite(gait.stride) && gait.stride >= .25 && gait.stride <= 3;
+}
 export function validateRigDefinition(value: unknown): asserts value is RigDefinition {
   const rig = value as RigDefinition;
   if (!rig || rig.version !== 1 || !rig.views || typeof rig.views !== 'object' || Array.isArray(rig.views) || Object.keys(rig.views).some(key => !['front', 'left', 'right'].includes(key))) throw new Error('连续角色需提供版本 1 和正面、左、右三套部件。');
@@ -118,6 +125,8 @@ export async function loadSkin(manifestPath: string): Promise<SkinData> {
       if (!/^[a-z0-9-]{1,32}$/.test(key)) throw new Error('视频动作名只能使用小写字母、数字和连字符。');
       if (!entry || typeof entry.file !== 'string' || !/\.webm$/i.test(entry.file) || path.isAbsolute(entry.file) || entry.file.includes('\\') || entry.file.includes(':') || entry.file.includes('%') || entry.file.split('/').some(part => part === '..' || part === '.')) throw new Error('视频动作必须是素材文件夹内的 webm 相对路径。');
       if (entry.loop !== undefined && typeof entry.loop !== 'boolean' || entry.flipX !== undefined && typeof entry.flipX !== 'boolean') throw new Error('视频循环与翻转设置必须为布尔值。');
+      const gait = entry.gait;
+      if (gait !== undefined && !validGait(gait)) throw new Error('视频动作时间轴无效。');
       const real = await fs.realpath(path.join(root, entry.file)), relative = path.relative(root, real);
       if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('视频动作不能链接到素材文件夹之外。');
       if ((await fs.stat(real)).size > 32 * 1024 * 1024) throw new Error('单个视频动作不能超过 32 MB。');

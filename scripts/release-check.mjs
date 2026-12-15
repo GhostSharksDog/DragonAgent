@@ -14,6 +14,9 @@ const manifest = JSON.parse(await readFile(path.join(app, 'package.json'), 'utf8
 assert(!Object.keys(manifest.dependencies).some(name => /deepseek-ai|cordis/.test(name)));
 for (const file of ['dist/main/index.cjs', 'dist/main/agent-worker.cjs', 'dist/main/workshop-worker.cjs', 'dist/main/preload.cjs']) assert.equal(createHash('sha256').update(await readFile(file)).digest('hex'), createHash('sha256').update(await readFile(path.join(app, file))).digest('hex'));
 await access(path.join(app, 'dist/runtime/codex/bin/codex.exe'));
+await access(path.join(app, 'dist/runtime/sandbox/CommandSandbox.exe'));
+await access(path.join(app, 'node_modules/tree-sitter-wasms/out/tree-sitter-typescript.wasm'));
+await access(path.join(app, 'node_modules/pg/package.json'));
 await access(path.join(app, 'node_modules/pdfjs-dist/legacy/build/pdf.mjs'));
 await access(path.join(app, 'node_modules/@napi-rs/canvas-win32-x64-msvc/skia.win32-x64-msvc.node'));
 const sharpLib = path.join(app, 'node_modules/@img/sharp-win32-x64/lib');

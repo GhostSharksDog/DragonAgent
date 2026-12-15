@@ -203,7 +203,7 @@ async function action(value: Action) {
       pendingPet = { x, y };
       if (petDragTimer) clearTimeout(petDragTimer);
       petDragTimer = setTimeout(() => { petDragTimer = undefined; petDragging = false; if (!pendingPet) return; runtime.state.settings.pet.x = pendingPet.x; runtime.state.settings.pet.y = pendingPet.y; moveBubble(); runtime.changed(); }, 160);
-      return;
+      return { dx: x - b.x, dy: y - b.y };
     }
     case 'session.workspace': {
       const s = runtime.session(value.id); if (isBusy(s) || s.nativeId) throw new Error('已开始的会话固定工作目录，请创建新会话选择其他目录。');
@@ -230,6 +230,13 @@ else {
     const store = new Store(home);
     runtime = new Runtime(store, new Secrets(store), { home, version: app.getVersion(), workerPath: path.join(root, 'main/agent-worker.cjs'), open });
     initWallpaper(home);
+    runtime.chooseKnowledgeFiles = async from => {
+      const picked = await dialog.showOpenDialog(workbench, from === 'files'
+        ? { title: '导入知识文件', properties: ['openFile','multiSelections'], filters: [{ name: '文档与文本', extensions: ['pdf','doc','docx','ppt','pptx','xls','xlsx','csv','md','txt','json','ts','tsx','js','py'] }] }
+        : { title: from === 'repository' ? '选择代码仓库' : '选择文档目录', properties: ['openDirectory'] });
+      return picked.canceled ? [] : picked.filePaths;
+    };
+    runtime.openKnowledgeSource = filename => shell.openPath(filename);
     runtime.chooseWallpaperFile = async () => { const picked = await dialog.showOpenDialog({ title: '选择壁纸', properties: ['openFile'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] }); return picked.canceled ? undefined : picked.filePaths[0]; };
     await runtime.cleanDeletedSessions().catch(() => console.warn('已删除对话的缓存清理尚未完成，将在下次启动重试。'));
     syncTheme();

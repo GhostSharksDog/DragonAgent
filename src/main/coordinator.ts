@@ -70,7 +70,20 @@ export class Coordinator {
         try {await this.options.dragon.run(session,`你就是本次协作的 DeepSeek 执行者，不需要为实现 GPT/DeepSeek 交接再创建子任务。用户明确禁止子任务时不得派生。\n用户原始目标：\n${prompt}\n\n已确认的执行计划：\n${JSON.stringify(c.plan)}\n${c.review?'本轮修正要求：'+JSON.stringify(c.review):''}\n使用 todo_write 更新已保存的计划步骤，保持原步骤编号和依赖；把可核验的条件关联到真实调用编号、命令退出码或产物路径，主观条件保留为待确认。按当前权限执行，报告实际修改与验证证据。`,hooks,signal,{...settings.limits,requests:remaining,children:childLimit});}
         finally {c.dragonRequests+=(session.tasks??[]).filter(t=>t.runId===session.runId).reduce((n,t)=>n+(t.id===session.id||!before.has(t.id)?t.requests:0),0);changed();}
         c.stage='reviewing';changed();
-        const evidence:Record<string,unknown>={plan:c.plan,tasks:session.tasks?.filter(t=>t.runId===session.runId),hostConfirmedPlans:c.confirmedPlans,tools:session.tools.filter(t=>t.runId===session.runId),messages:session.messages.filter(m=>m.runId===session.runId),artifacts:session.artifacts?.filter(a=>a.runId===session.runId)};
+        if (session.knowledgeRunIds?.includes(session.runId ?? '')) {
+          c.stage='paused';
+          hooks.notice('本轮使用了知识库资料，执行证据已保留在本机。请在工作台人工复核成果。');
+          changed();
+          return;
+        }
+        const evidence:Record<string,unknown>={
+          plan:c.plan,
+          hostConfirmedPlans:c.confirmedPlans,
+          tasks:session.tasks?.filter(t=>t.runId===session.runId),
+          tools:session.tools.filter(t=>t.runId===session.runId),
+          messages:session.messages.filter(m=>m.runId===session.runId),
+          artifacts:session.artifacts?.filter(a=>a.runId===session.runId)
+        };
         c.review=await model<WorkReview>('review',JSON.stringify(evidence).slice(0,180000));changed();
         if(c.review.passed){c.stage='completed';hooks.notice(`协作完成：${c.planner} 规划 · DeepSeek 执行 · ${c.reviewer} 复核。${c.review.summary}`);changed();return;}
         if(c.repairs>=2)throw new BudgetExceeded('已完成两轮自动修正，请检查复核意见后继续。');

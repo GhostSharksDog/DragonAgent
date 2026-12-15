@@ -10,3 +10,4 @@ export * from './token-meter.js';
 export * from './usage.js';
 
 export * from './task-verifier.js';
+export * from './execution-state.js';

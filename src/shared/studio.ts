@@ -24,7 +24,7 @@ export type StudioAction=
  | {type:'studio.review';id:string;operationId:string;accepted:boolean}
  | {type:'studio.skin.import';kind:'directory'|'zip'}
  | {type:'studio.skin.apply'|'studio.skin.delete'|'studio.skin.export';id:string}
- | {type:'studio.skin.edit';id:string;name?:string;anchor?:{x:number;y:number}};
+ | {type:'studio.skin.edit';id:string;name?:string;anchor?:{x:number;y:number};gait?:{action:string;timing:import('../pet/shared/locomotion').GaitTiming}};
 export const DEFAULT_STUDIO_SETTINGS:StudioSettings={endpoint:'https://ark.cn-beijing.volces.com/api/v3',models:[],imageModel:'',videoModel:'',hasKey:false};
 export const DEFAULT_MATTE:MatteOptions={color:'#00ff00',similarity:.18,blend:.08,start:0};
 export const studioUrl=(file:string)=>'studio://asset/'+file.split('/').map(encodeURIComponent).join('/');

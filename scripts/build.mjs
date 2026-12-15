@@ -22,3 +22,9 @@ for (const folder of ['silver-dragon-frames', 'blue-fish']) {
   await access(path.join('dist/assets/skins', folder, 'skin.json')).catch(() => { throw new Error(`构建缺少内置桌宠素材：${folder}/skin.json`); });
 }
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'packages/agent-core/tsconfig.build.json'], { stdio: 'inherit' });
+if (process.platform === 'win32') {
+  const compiler = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  const output = path.join(root, 'dist', 'runtime', 'sandbox', 'CommandSandbox.exe');
+  await mkdir(path.dirname(output), { recursive: true });
+  execFileSync(compiler, ['/nologo', '/target:exe', '/out:' + output, path.join(root, 'native', 'windows', 'CommandSandbox.cs')], { stdio: 'inherit' });
+}

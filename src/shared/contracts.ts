@@ -35,12 +35,13 @@ export interface McpConfig {
 }
 export interface McpStatus { id: string; state: 'disabled' | 'connecting' | 'connected' | 'error'; tools: number; error?: string }
 export interface AppSettings {
+  knowledge?: import('./knowledge').KnowledgeSettings;
   appearance?:import('./appearance').AppearanceSettings;
   layout?: { leftCollapsed: boolean; rightCollapsed: boolean };
   assistant?: import('./persona').AssistantPreferences;
   selectedBackend?: BackendKind;
   selectedCodexModel?: string; selectedCodexEffort?: string;
-  limits: { concurrency: number; children: number; requests: number | null };
+  limits: import('../../packages/agent-core/src/types').Limits;
   profiles: ModelProfile[]; selectedProfile: string; mcp: McpConfig[]; codexPath: string;
   pet: { visible: boolean; scale: number; alwaysOnTop: boolean; x?: number; y?: number; shortcut: string; chatMode?: 'simple' | 'detailed'; behavior: import('./pet-behavior').PetBehavior };
   theme: 'light' | 'dark' | 'system';
@@ -51,6 +52,7 @@ export interface ChatMessage { sequence?: number; id: string; commandId?: string
 export interface ConversationVersion { mode?:AgentSession['mode'];plans?:AgentSession['plans']; collaborationState?: AgentSession['collaborationState']; collaborationHistory?:AgentSession['collaborationHistory']; id: string; label: string; createdAt: number; messages: ChatMessage[]; tools: ToolEvent[]; tasks?: AgentTask[]; nativeId?: string; nativeTurnId?: string; checkpoint: string; status: RunStatus; error?: string; usage?: AgentSession['usage'] }
 export interface ToolEvent { sequence?: number; id: string; name: string; arguments: string; result?: string; status: 'queued' | 'approval' | 'running' | 'completed' | 'declined' | 'error' | 'cancelled' | 'unknown'; createdAt: number; startedAt?: number; completedAt?: number; cwd?: string; exitCode?: number | null; runId: string; agentId?: string }
 export interface PendingRequest {
+  forceManual?: boolean;
   source?: {agentId:string;title:string};
   operation?: {name:string;arguments:string};
   toolId?: string;
@@ -59,6 +61,9 @@ export interface PendingRequest {
   sessionId: string; runId: string;
 }
 export interface AgentSession {
+  knowledgeIds?: string[];
+  knowledgeRunIds?: string[];
+  knowledgeCitations?: { runId: string; id: string; label: string; locator: string }[];
   mode?:'execute'|'plan'; planArmed?:boolean; handoff?:string; plans?:import('./planning').PlanVersion[];
   queuedMessages?: {commandId:string;text:string;attachments?:ChatAttachment[];paused:boolean}[];
   attempts?: (import('../../packages/agent-core/src/types').RequestAttempt & {runId:string;agentId:string})[];
@@ -100,6 +105,7 @@ export interface Snapshot {
   memory: MemoryFact[]; backends: { dragon: BackendState; codex: BackendState };
   mcp: McpStatus[]; quota: QuotaSnapshot; account: string; skin: SkinData | null;
   petView: 'hidden' | 'compose' | 'reply' | 'quota'; animationStartedAt: number; version: string;
+  petSpeech?: Record<string, { messageId: string; until: number }>;
   compactBubbleLayout?: CompactBubbleLayout;
 }
 export interface BackendHooks {
@@ -118,7 +124,7 @@ export interface AgentBackend {
   cancel(session: AgentSession): Promise<void>;
   dispose(): Promise<void>;
 }
-export type Action = import('./studio').StudioAction | {type:'window.exit'} | import('./illustration').IllustrationAction | WorkshopAction
+export type Action = import('./studio').StudioAction | import('./knowledge').KnowledgeAction | {type:'window.exit'} | import('./illustration').IllustrationAction | WorkshopAction
   | {type:'pet.chat.bind';id?:string;pinned:boolean}
   | {type:'pet.chat.draft';text:string}
   | {type:'pet.chat.send';text:string;commandId:string}

@@ -56,7 +56,7 @@ export function skinFrameLayout(manifest: Pick<SkinManifest, 'width' | 'height'>
   const image = { left: -crop.x * fit, top: -crop.y * fit, width: source.width * fit, height: source.height * fit };
   return { frame: cell.frame, source, crop, destination, image };
 }
-export interface SkinVideo { file: string; loop?: boolean; flipX?: boolean }
+export interface SkinVideo { file: string; loop?: boolean; flipX?: boolean; gait?: import('./locomotion').GaitTiming }
 export interface SkinManifest { name: string; width: number; height: number; anchor: { x: number; y: number }; content?: { x: number; y: number; width: number; height: number }; animations: Record<string, SkinAnimation>; videos?: Record<string, SkinVideo>; rig?: import('./rig').RigDefinition }
 export interface SkinData { manifest: SkinManifest; baseUrl: string }
 export type BubbleMode = 'hidden' | 'quick' | 'panel';
@@ -97,7 +97,7 @@ export interface PetBridge {
   openComposer(inputAt?: number): Promise<void>;
   showReply(inputAt?: number): Promise<void>;
   refreshQuota(): Promise<void>;
-  drag(dx: number, dy: number): Promise<void>;
+  drag(dx: number, dy: number): Promise<{ dx: number; dy: number } | undefined>;
   showBrowser(): Promise<void>;
   reconnectBrowser(): Promise<void>;
   discoverProjects(): Promise<ProjectCandidate[]>;

@@ -95,9 +95,9 @@ export class CodexBackend implements AgentBackend {
       const bindings = new CodexToolBindings(tools);
       const mode = session.permissionMode ?? 'ask', cwd = session.workspace || this.options.home;
       const policy = options.readOnly ? 'never' : mode === 'ask' ? 'on-request' : 'never';
-      const sandbox = options.readOnly ? 'read-only' : mode === 'full' ? 'danger-full-access' : mode === 'auto' ? 'workspace-write' : 'read-only';
-      const sandboxPolicy = options.readOnly ? {type:'readOnly',networkAccess:false} : mode === 'full' ? { type:'dangerFullAccess' } : mode === 'auto' ? { type:'workspaceWrite', writableRoots:[cwd], networkAccess:true } : { type:'readOnly', networkAccess:false };
-      signal.throwIfAborted(); connection = await this.connect(!options.readOnly && (mode !== 'ask' || session.terminalEnabled && Boolean(session.workspace))); signal.throwIfAborted();
+      const sandbox = 'read-only';
+      const sandboxPolicy = { type: 'readOnly', networkAccess: false };
+      signal.throwIfAborted(); connection = await this.connect(false); signal.throwIfAborted();
       const c = connection;
       const common = { cwd: session.workspace || this.options.home, runtimeWorkspaceRoots: session.workspace ? [session.workspace] : [], sandbox, approvalPolicy: policy, approvalsReviewer: 'user', ...(session.model ? { model: session.model } : {}), ...(session.reasoningEffort ? { config: { model_reasoning_effort: session.reasoningEffort } } : {}), developerInstructions: assistantPrompt(this.options.preferences?.()) + (options.readOnly ? '\n本通道仅限只读规划与复核。不得创建、修改或删除文件，不执行命令或外部写入。' : '') + `\n当前对话权限：${mode}。文件与浏览器操作优先使用 Dragon 提供的工具，先查看 pet_task_scope；auto 自动批准范围内操作，full 允许其他目录和网站。` };
       const result: any = session.nativeId
@@ -138,11 +138,10 @@ export class CodexBackend implements AgentBackend {
         respond({ answers: Object.fromEntries(Object.entries(answers ?? {}).map(([key, value]) => [key, { answers: [value] }])) }); return;
       }
       if (message.method === 'item/commandExecution/requestApproval' || message.method === 'item/fileChange/requestApproval') {
-        if(item.readOnly){respond({decision:'decline'});return;}
-        const isCommand = message.method === 'item/commandExecution/requestApproval';
-        const details = isCommand ? (p.command ? JSON.stringify({ command: p.command, cwd: p.cwd, permissions: p.additionalPermissions }, null, 2) : '') : JSON.stringify(item.files.get(p.itemId) ?? '');
+        if (item.readOnly || message.method === 'item/commandExecution/requestApproval') { respond({ decision: 'decline' }); return; }
+        const details = JSON.stringify(item.files.get(p.itemId) ?? '');
         if (!(session.terminalEnabled || session.permissionMode === 'auto' || session.permissionMode === 'full') || !details || details === '""') { respond({ decision: 'decline' }); return; }
-        const allow = await hooks.request({ id: String(message.id), kind: 'approval', toolId: p.itemId, title: isCommand ? 'Codex 命令执行' : 'Codex 文件变更', details }, signal);
+        const allow = await hooks.request({ id: String(message.id), kind: 'approval', toolId: p.itemId, title: 'Codex 文件变更', details }, signal);
         respond({ decision: allow === true ? 'accept' : 'decline' }); return;
       }
       if (message.method === 'item/permissions/requestApproval') { respond({ permissions: {}, scope: 'turn' }); return; }

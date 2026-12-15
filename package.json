@@ -1,6 +1,6 @@
 {
   "name": "dragon-agent",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "银白龙娘 · TypeScript 桌面 Agent 工作台",
   "main": "dist/main/index.cjs",
@@ -38,12 +38,15 @@
     "fflate": "0.8.3",
     "mammoth": "1.13.0",
     "pdf-parse": "2.4.5",
+    "pg": "8.16.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
     "sharp": "^0.35.5",
+    "tree-sitter-wasms": "0.1.13",
+    "web-tree-sitter": "0.25.10",
     "yazl": "^3.3.1"
   },
   "devDependencies": {
@@ -57,7 +60,8 @@
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "vite": "8.3.5",
-    "ws": "8.18.3"
+    "ws": "8.18.3",
+    "@types/pg": "8.15.5"
   },
   "build": {
     "asar": false,
@@ -65,7 +69,7 @@
     "appId": "local.dragonagent.desktop",
     "productName": "DragonAgent",
     "directories": {
-      "output": "release/0.6.0"
+      "output": "release/0.8.0"
     },
     "files": [
       "dist/**/*",

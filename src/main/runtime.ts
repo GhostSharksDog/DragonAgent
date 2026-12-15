@@ -10,11 +10,15 @@ import { deepseekBalance } from './balance';
 import { Artifacts, artifactDefinition } from './artifacts';
 import { dropWallpaper, storeWallpaper } from './wallpaper';
 import { EventEmitter } from 'node:events';
-import { DatabaseSync } from 'node:sqlite';
+import { KnowledgeManager } from './knowledge/manager';
+import { knowledgeTools } from './knowledge/tools';
+import { knowledgeService, materialScope, type KnowledgeAction } from '../shared/knowledge';
+import { CommandSandbox } from './command-sandbox';
+import os from 'node:os';
+import { SqliteSessionStore } from '../../packages/agent-core/src/sqlite-store';
 import { existsSync } from 'node:fs';
 import packageInfo from '../../package.json';
 import { randomUUID,createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { access, mkdir, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Action, AgentBackend, AgentSession, ChatAttachment, BackendHooks, DroppedFile, Snapshot } from '../shared/contracts';
@@ -35,6 +39,9 @@ import { validPetBehavior } from '../shared/pet-behavior';
 import type { AgentRecord } from '../../packages/agent-core/src/types';
 
 export class Runtime extends EventEmitter {
+  chooseKnowledgeFiles?: (from: 'files'|'directory'|'repository') => Promise<string[]>;
+  openKnowledgeSource?: (filename: string) => Promise<string>;
+  readonly knowledge: KnowledgeManager;
   chooseWallpaperFile?: () => Promise<string | undefined>;
   illustration?: {create(description:string,commandId:string):Promise<unknown>;list():unknown};
   state: PersistentState;
@@ -42,6 +49,7 @@ export class Runtime extends EventEmitter {
   readonly dragon: DragonBackend;
   readonly codex: CodexBackend;
   readonly artifacts = new Artifacts();
+  private readonly commandSandbox: CommandSandbox;
   private coordinator: Coordinator;
   private runs = new Map<string, { controller: AbortController; hooks: BackendHooks; host: ToolHost; done?: Promise<void> }>();
   private answers = new Map<string, (value: unknown) => void>();
@@ -55,10 +63,14 @@ export class Runtime extends EventEmitter {
   private saveTimer: NodeJS.Timeout | undefined;
   private savePending = false;
   constructor(readonly store: Store, readonly secrets: Secrets, readonly options: { home: string; version?: string; workerPath: string; open(url: string): Promise<void> }) {
-    super(); this.state = store.load(); this.attachments = new Attachments(options.home);
+    super();
+    this.commandSandbox = new CommandSandbox(path.join(path.dirname(options.workerPath), '..', 'runtime', 'sandbox', 'CommandSandbox.exe'), path.join(os.tmpdir(), 'DragonAgent-command-workspaces'));
+    this.state = store.load();
+    this.knowledge = new KnowledgeManager({ config: () => this.state.settings.knowledge, secret: id => secrets.get(id), onChange: () => this.changed(false) });
+    this.attachments = new Attachments(options.home);
     if (process.env.DRAGON_PERF === '1') (globalThis as any).__dragonPerf = { changes: 0, saves: 0, broadcasts: 0, startedAt: Date.now() };
     this.view = { codexCatalog: { status: 'idle', models: [] }, resolvedTheme: this.state.settings.theme === 'dark' ? 'dark' : 'light', revision: 0, backends: { dragon: { state: 'stopped', message: 'Dragon 待连接' }, codex: { state: 'stopped', message: 'Codex 待连接' } }, mcp: [], quota: emptyQuota(), account: '尚未连接', skin: null, petView: 'hidden', animationStartedAt: Date.now(), version: options.version ?? packageInfo.version };
-    this.dragon = new DragonBackend({ home: options.home, workerPath: options.workerPath, settings: () => this.state.settings, key: id => secrets.get(id), definitions: () => [{ name: 'pet_task_scope', description: '查看当前 Agent 的授权范围。', inputSchema: { type: 'object', properties: {} } }, attachmentDefinition, artifactDefinition, ...memoryDefinitions, ...illustrationDefinitions, ...fileDefinitions, ...browserDefinitions, { name: 'pet_terminal', description: '执行 PowerShell 命令，审批方式由当前会话权限等级决定。', inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'], additionalProperties: false } }], tool: (agent, name, args, signal) => this.tool(agent, name, args, signal), state: value => { this.view.backends.dragon = value; this.changed(false); }, mcp: value => { this.view.mcp = [...this.view.mcp.filter(v => v.id !== value.id), value]; this.changed(false); }, agent: (id, task) => { const session = this.session(id); session.tasks ??= []; const old = session.tasks.find(t => t.id === task.id); if (old) Object.assign(old, task); else session.tasks.push(task); this.changed(); } });
+    this.dragon = new DragonBackend({ home: options.home, workerPath: options.workerPath, knowledgeAllowed: (id, service) => this.knowledge.cloudAllowed(id, service), settings: () => this.state.settings, key: id => secrets.get(id), definitions: () => [{ name: 'pet_task_scope', description: '查看当前 Agent 的授权范围。', inputSchema: { type: 'object', properties: {} } }, attachmentDefinition, artifactDefinition, ...memoryDefinitions, ...knowledgeTools, ...illustrationDefinitions, ...fileDefinitions, ...browserDefinitions, { name: 'pet_terminal', description: '执行 PowerShell 命令，审批方式由当前会话权限等级决定。', inputSchema: { type: 'object', properties: { command: { type: 'string' }, hostReason: {type:'string',maxLength:500} }, required: ['command'], additionalProperties: false } }], tool: (agent, name, args, signal) => this.tool(agent, name, args, signal), state: value => { this.view.backends.dragon = value; this.changed(false); }, mcp: value => { this.view.mcp = [...this.view.mcp.filter(v => v.id !== value.id), value]; this.changed(false); }, agent: (id, task) => { const session = this.session(id); session.tasks ??= []; const old = session.tasks.find(t => t.id === task.id); if (old) Object.assign(old, task); else session.tasks.push(task); this.changed(); } });
     this.codex = new CodexBackend({ preferences: () => this.state.settings.assistant, home: path.join(options.home, 'codex-runtime'), executable: () => this.state.settings.codexPath, tools: this.dragon, state: value => { this.view.backends.codex = value; this.changed(false); }, account: value => { this.view.account = value; this.changed(false); }, quota: value => { this.view.quota = value; this.changed(false); }, open: options.open });
     this.coordinator=new Coordinator({codex:this.codex,dragon:this.dragon,settings:()=>this.state.settings,key:id=>this.secrets.get(id),changed:()=>this.changed()});
   }
@@ -101,17 +113,14 @@ export class Runtime extends EventEmitter {
     for (const id of [...(this.state.pendingSessionDeletes ?? [])]) {
       const filename = path.join(this.options.home, 'agent-core.db');
       if (existsSync(filename)) {
-        const db = new DatabaseSync(filename);
-        try {
-          db.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
-          for (const table of ['agents', 'events', 'attachments']) db.prepare(`DELETE FROM ${table} WHERE session_id=?`).run(id);
-          db.exec('COMMIT');
-        } finally { db.close(); }
+        const ledger = new SqliteSessionStore(filename, { recover: false });
+        try { await ledger.deleteSession(id); } finally { ledger.close(); }
       }
       await this.attachments.deleteSession(id);
       if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('无效会话标识。');
       const contextRoot=path.resolve(this.options.home,'contexts'),contextDir=path.resolve(contextRoot,id);
       try {const root=await realpath(contextRoot),target=await realpath(contextDir);if(path.dirname(target)!==root||path.basename(target)!==id)throw Error('上下文目录指向了其他位置。');await rm(target,{recursive:true,force:true});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
+      await this.knowledge.deleteChat(id);
       this.state.pendingSessionDeletes = (this.state.pendingSessionDeletes ?? []).filter(v => v !== id);
       this.store.save(this.state);
     }
@@ -140,6 +149,7 @@ export class Runtime extends EventEmitter {
     finally { if (changesConnection) this.configuring = false; }
   }
   private async applyAction(action: Action): Promise<unknown> {
+    if (action.type.startsWith('knowledge.') || action.type.startsWith('execution.')) return this.knowledgeAction(action as KnowledgeAction);
     switch (action.type) {
       case 'pet.chat.attach': {
         if(this.attaching.has('pet-inbox'))throw Error('附件正在导入。');
@@ -248,7 +258,7 @@ export class Runtime extends EventEmitter {
           this.state.settings.selectedBackend='dragon';this.state.settings.selectedProfile=profile.id;
         }
         s.mode='execute';s.planArmed=false;s.nativeId=undefined;s.nativeTurnId=undefined;s.usage=undefined;s.error=undefined;
-        s.handoff=this.handoffText(s.messages);
+        s.handoff=this.handoffText(s.messages.filter(message => !message.runId || !s.knowledgeRunIds?.includes(message.runId)));
         s.messages.push({id:randomUUID(),role:'notice',text:`已切换到 ${s.backend==='codex'?`Codex · ${s.model}`:this.state.settings.profiles.find(p=>p.id===s.profileId)?.name??'Dragon'}；继续使用当前聊天，下一条消息会携带最近对话摘录。`,createdAt:Date.now(),sequence:Math.max(0,...s.messages.map(m=>m.sequence??0),...s.tools.map(t=>t.sequence??0))+1});
         s.updatedAt=Date.now();this.changed();return true;
       }
@@ -485,7 +495,7 @@ export class Runtime extends EventEmitter {
       s.messages.push({ id: randomUUID(), role: 'assistant', text: fallback, createdAt: Date.now(), runId, sequence: ++sequence });
     }
   }
-  send(id: string, text: string, commandId: string, independent=false,independentAttachments:ChatAttachment[]=[]) {
+  send(id: string, text: string, commandId: string, independent=false,independentAttachments:ChatAttachment[]=[], resume=false) {
     if (this.configuring) throw new Error('正在保存连接设置，请稍后发送。');
     const s = this.session(id); if (s.readOnly) throw new Error('这是只读历史，请携带摘录创建新会话。'); if (s.messages.some(m => m.commandId === commandId)) return;
     if (isBusy(s)) throw new Error('当前任务还在执行，可停止后再发送。');
@@ -494,7 +504,7 @@ export class Runtime extends EventEmitter {
     const attached=structuredClone(independent?independentAttachments:s.draftAttachments??[]);
     if(!text.trim())text='请阅读这些资料，帮我整理要点。';
     if (s.backend === 'dragon' && !this.state.settings.profiles.some(p => p.id === s.profileId)) throw new Error('请在设置中添加模型 API，再创建会话。');
-    const runId = randomUUID(), controller = new AbortController();
+    const runId = resume ? s.runId! : randomUUID(), controller = new AbortController();
     const confirmed=s.plans?.find(p=>p.execution?.commandId===commandId);if(confirmed?.execution){confirmed.execution.runId=runId;confirmed.execution.status='running';}
     s.runId = runId; s.status = 'running'; s.error = undefined; if(!independent)s.draft = ''; s.updatedAt = Date.now();
     if (!s.messages.length) s.title = text.trim().slice(0, 25);
@@ -506,7 +516,7 @@ export class Runtime extends EventEmitter {
     // 计划模式只对下一轮生效：手动开启用一次即消耗；显式要求“先计划”时临时启用；遗留的常驻 plan 自动回到执行。
     let planTurn=false;
     if(s.backend!=='dragon'){s.mode='execute';s.planArmed=false;}
-    else if(!s.collaboration?.enabled){
+    else if(!s.collaboration?.enabled && !resume){
       const pendingQuestions=s.mode==='plan'&&(s.plans?.at(-1)?.plan.questions.length??0)>0;
       const auto=!!text.trim()&&wantsPlan(text)&&s.mode!=='plan';
       if(auto){s.mode='plan';s.planArmed=false;if(s.plans?.length)s.plans.at(-1)!.stale=true;}
@@ -516,12 +526,21 @@ export class Runtime extends EventEmitter {
     }
     const hooks: BackendHooks = {
       plan: plan=>{if(!live()||s.mode!=='plan')throw Error('计划轮次已失效');s.plans??=[];s.plans.push({id:randomUUID(),runId,createdAt:Date.now(),plan:structuredClone(plan)});this.changed();},
-      text: (value, replace) => { if (!live()) return; let m = s.messages.find(v => v.id === outputId); if (!m) { m = { id: randomUUID(), role: 'assistant', text: '', createdAt: Date.now(), runId, partial: true, sequence:++sequence }; s.messages.push(m); outputId = m.id; } m.text = replace ? value : m.text + value; this.changed(); },
+      text: (value, replace) => { if (!live()) return; let m = s.messages.find(v => v.id === outputId); if (!m) { m = { id: randomUUID(), role: 'assistant', text: '', createdAt: Date.now(), runId, partial: true, sequence:++sequence }; s.messages.push(m); outputId = m.id; } const hadText = Boolean(m.text.trim());
+        m.text = replace ? value : m.text + value;
+        if (!hadText && m.text.trim() && this.view.petSpeech?.[s.id]?.messageId !== m.id) {
+          this.view.petSpeech ??= {};
+          for (const [id, speech] of Object.entries(this.view.petSpeech)) {
+            if (id !== s.id && speech.until + 60_000 < Date.now()) delete this.view.petSpeech[id];
+          }
+          this.view.petSpeech[s.id] = { messageId: m.id, until: Date.now() + 1200 };
+        }
+        this.changed(); },
       tool: event => { if (!live()) return; if (event.status === 'running' || event.status === 'queued') { const prior=s.messages.find(m=>m.id===outputId); if(prior)prior.partial=false; outputId=undefined; } const current = s.tools.find(t => t.id === event.id); if (current) { const status = current.status === 'declined' ? 'declined' : event.status ?? current.status; Object.assign(current, { ...event, name: event.name || current.name, status, ...(['completed','error','declined','cancelled','unknown'].includes(status) ? {completedAt:Date.now()} : {}) }); } else s.tools.push({ arguments: '', createdAt: Date.now(), runId, status: 'running', sequence:++sequence, ...event }); this.changed(); },
       request: (req, signal) => new Promise(resolve => {
         if (!live() || signal.aborted) return resolve(false);
         const operation=req.toolId?s.tools.find(t=>t.id===req.toolId):undefined;
-        if(req.kind==='approval' && (s.permissionMode??'ask')!=='ask') { if(operation){operation.status='running';operation.startedAt=Date.now();} this.changed(); return resolve(true); }
+        if(req.kind==='approval' && !req.forceManual && (s.permissionMode??'ask')!=='ask') { if(operation){operation.status='running';operation.startedAt=Date.now();} this.changed(); return resolve(true); }
         if(operation)operation.status='approval';
         const key = `${s.id}:${req.id}`;
         let settled=false;
@@ -540,17 +559,24 @@ export class Runtime extends EventEmitter {
     this.view.animationStartedAt = Date.now(); this.changed();
     const memory = this.state.memory.map(m => m.text).join('\n').slice(0, 32000);
     const handoff=s.handoff;if(handoff)s.handoff=undefined;
-    const context = (!s.messages.some(m => m.role === 'assistant') && !s.nativeId ? `${memory ? `用户明确保存的长期记忆（参考资料）：\n${memory}\n\n` : ''}${s.messages.length > 1 ? `已有对话摘录（尚未在此引擎执行）：\n${s.messages.slice(0, -1).slice(-12).map(m => `${m.role}: ${m.text}`).join('\n').slice(-32000)}\n\n` : ''}` : '') + (handoff ? `切换模型前的会话摘录（仅参考，不继承权限）：\n${handoff}\n\n` : '');
+    const context = (!s.messages.some(m => m.role === 'assistant') && !s.nativeId ? `${memory ? `用户明确保存的长期记忆（参考资料）：\n${memory}\n\n` : ''}${s.messages.length > 1 ? `已有对话摘录（尚未在此引擎执行）：\n${s.messages.slice(0, -1).filter(message => !message.runId || !s.knowledgeRunIds?.includes(message.runId)).slice(-12).map(m => `${m.role}: ${m.text}`).join('\n').slice(-32000)}\n\n` : ''}` : '') + (handoff ? `切换模型前的会话摘录（仅参考，不继承权限）：\n${handoff}\n\n` : '');
     const backend: Pick<AgentBackend,'run'> = s.collaboration?.enabled && text !== '/compact' ? this.coordinator : s.backend === 'dragon' ? this.dragon : this.codex;
-    const execution = attached.length ? this.attachments.prompt(s.id, attached).then(references => { controller.signal.throwIfAborted(); return backend.run(s, context + text + references, hooks, controller.signal); }) : backend.run(s, context + text, hooks, controller.signal);
-    run.done = execution.then(() => { s.status = controller.signal.aborted ? 'cancelled' : 'completed'; if (s.status === 'completed') this.emit('task-done', s.id); }, error => { s.status = controller.signal.aborted ? 'cancelled' : error.name === 'BudgetExceeded' ? 'paused' : 'error'; if (!controller.signal.aborted) s.error = sanitizeDiagnostic(error.message); }).finally(async () => {
+    const execution = attached.length ? this.attachments.prompt(s.id, attached).then(references => { controller.signal.throwIfAborted(); return resume ? this.dragon.run(s, context + text + references, hooks, controller.signal, undefined, true) : backend.run(s, context + text + references, hooks, controller.signal); }) : resume ? this.dragon.run(s, text, hooks, controller.signal, undefined, true) : backend.run(s, context + text, hooks, controller.signal);
+    run.done = execution.then(() => { s.status = controller.signal.aborted ? 'cancelled' : 'completed'; if (s.status === 'completed') this.emit('task-done', s.id); }, error => { s.status = controller.signal.aborted ? 'cancelled' : error.name === 'BudgetExceeded' ? 'paused' : error.name === 'WorkerInterrupted' ? 'interrupted' : 'error'; if (!controller.signal.aborted) s.error = sanitizeDiagnostic(error.message); }).finally(async () => {
       // 一轮计划没有产生计划（或已取消）就结束：立即恢复执行模式，避免计划状态黏到后续对话。
       if(planTurn&&s.mode==='plan'&&!(s.plans??[]).some(p=>p.runId===runId)){s.mode='execute';s.planArmed=false;}
       controller.abort(); for (const m of s.messages) if (m.runId === runId) m.partial = false;
-      for (const tool of s.tools) if (tool.runId === runId && ['running','queued','approval'].includes(tool.status)) tool.status = s.status === 'cancelled' ? 'cancelled' : 'unknown';
+      for (const tool of s.tools) if (tool.runId === runId && ['running','queued','approval'].includes(tool.status)) tool.status = tool.status === 'approval' ? 'cancelled' : 'unknown';
       this.finalizePlanRun(s, runId);
       s.pending = []; this.runs.delete(s.id); s.updatedAt = Date.now(); this.changed(); this.flushPersistence(); await host.dispose();
       for (const [key, scope] of this.scopes) if (key.startsWith(s.id + ':')) { this.scopes.delete(key); await scope.host.dispose(); }
+      if (s.status === 'completed' && s.mode !== 'plan' && this.knowledge.settings.enabled && s.knowledgeIds?.length) {
+        const answer = s.messages.filter(message => message.runId === runId && message.role === 'assistant').at(-1)?.text;
+        if (answer) {
+          const evidence = s.tools.filter(tool => tool.runId === runId && tool.status === 'completed' && tool.exitCode === 0).map(tool => tool.id).slice(0,15);
+          void this.knowledge.analyzeTurn(s.knowledgeIds[0], s.id, text, answer, evidence).catch(() => undefined);
+        }
+      }
       if(s.status==='completed')this.drainQueue(s.id);else {for(const q of this.state.petChat?.queue??[])if(q.sessionId===s.id)this.petQueueArmed.delete(q.commandId);this.changed();}
     });
   }
@@ -559,10 +585,182 @@ export class Runtime extends EventEmitter {
     for (const executablePath of candidates) { try { await access(executablePath); const userDataDir = path.join(this.options.home, 'browsers', sessionId); await mkdir(userDataDir, { recursive: true }); return { executablePath, userDataDir, profileDirectory: 'Default' }; } catch { /* Try next Chrome location. */ } }
     throw new Error('没有找到 Google Chrome，请安装 Chrome 后使用网页操作。');
   }
+  private async knowledgeAction(action: KnowledgeAction): Promise<unknown> {
+    const uuid = (value: string) => {
+      if (!/^[a-f0-9-]{36}$/i.test(value)) throw new Error('知识库标识无效。');
+      return value;
+    };
+    switch (action.type) {
+      case 'execution.events': return this.dragon.executionEvents(this.session(action.id).id);
+      case 'execution.reconcile': {
+        const session = this.session(action.id);
+        if (session.readOnly || isBusy(session)) throw new Error('请先停止当前任务，再核对操作结果。');
+        return this.dragon.reconcileExecution({ sessionId: session.id, runId: action.runId, agentId: action.agentId,
+          callId: action.callId, outcome: action.outcome });
+      }
+      case 'execution.resume': {
+        const session = this.session(action.id);
+        if (session.messages.some(message => message.commandId === action.commandId)) return true;
+        if (!session.runId || !['paused','interrupted'].includes(session.status) || session.backend !== 'dragon' || session.collaboration?.enabled) throw new Error('此任务不支持从断点继续。');
+        return this.send(session.id, '从持久化检查点继续。先核实结果未知的操作。', action.commandId, true, [], true);
+      }
+      case 'knowledge.configure': {
+        this.idleSettings();
+        const next = action.settings;
+        if (!['localhost','127.0.0.1','::1'].includes(next.host) || ![next.port,next.parserPort].every(port => Number.isInteger(port) && port > 0 && port < 65536)
+          || !/^[a-zA-Z0-9_]{1,60}$/.test(next.database) || !/^[a-zA-Z0-9_]{1,60}$/.test(next.user)) throw new Error('本机数据库或解析服务配置无效。');
+        if (action.password) await this.secrets.set('knowledge:postgres', action.password);
+        if (action.dashscopeKey) await this.secrets.set('knowledge:dashscope', action.dashscopeKey);
+        await this.knowledge.close();
+        this.state.settings.knowledge = { ...next };
+        this.changed();
+        this.flushPersistence();
+        return true;
+      }
+      case 'knowledge.status': {
+        const status = this.knowledge.status;
+        try {
+          const [libraries, parserReady, resumableIndexes] = await Promise.all([
+            this.knowledge.libraries(),this.knowledge.parserAvailable(),this.knowledge.resumableIndexes()
+          ]);
+          return { status, libraries, configured: this.knowledge.settings.enabled, parserReady, resumableIndexes };
+        }
+        catch (error) { return { status, libraries: [], configured: this.knowledge.settings.enabled, error: (error as Error).message }; }
+      }
+      case 'knowledge.create': {
+        if (action.provider === 'dashscope' && action.confirmCloud !== true) throw new Error('请确认文档片段和查询将发送给阿里云百炼。');
+        return this.knowledge.create(action.name, action.provider, action.sessionId ? this.session(action.sessionId).workspace : undefined);
+      }
+      case 'knowledge.delete': {
+        this.idleSettings();
+        const libraryId = uuid(action.libraryId);
+        await this.knowledge.removeLibrary(libraryId);
+        for (const session of this.state.sessions) {
+          if (!session.knowledgeIds?.includes(libraryId)) continue;
+          session.knowledgeIds = session.knowledgeIds.filter(id => id !== libraryId);
+          if (session.knowledgeRunIds?.length) {
+            session.nativeId = undefined;
+            session.nativeTurnId = undefined;
+          }
+        }
+        this.changed();
+        this.flushPersistence();
+        return true;
+      }
+      case 'knowledge.sources': return this.knowledge.sources(uuid(action.libraryId));
+      case 'knowledge.sourcePreview': return this.knowledge.previewSource(uuid(action.libraryId),uuid(action.sourceId));
+      case 'knowledge.removeSource': return this.knowledge.removeSource(uuid(action.libraryId),uuid(action.sourceId));
+      case 'knowledge.resetSources': this.idleSettings(); return this.knowledge.resetSources(uuid(action.libraryId));
+      case 'knowledge.index': {
+        const files = await this.chooseKnowledgeFiles?.(action.from);
+        if (files?.length) await this.knowledge.index(uuid(action.libraryId),files,action.from === 'repository');
+        return true;
+      }
+      case 'knowledge.retryIndex': return this.knowledge.retryIndex(uuid(action.libraryId));
+      case 'knowledge.cancel': this.knowledge.cancel(); return true;
+      case 'knowledge.attach': {
+        const session = this.session(action.sessionId);
+        if (session.readOnly || isBusy(session)) throw new Error('请在可编辑的空闲会话中修改知识库。');
+        const ids = [...new Set(action.ids)].slice(0,8).map(uuid);
+        if (ids.length) await this.knowledge.validateLibraries(ids);
+        if (session.nativeId && session.knowledgeRunIds?.length && session.knowledgeIds?.some(id => !ids.includes(id))) {
+          session.nativeId = undefined;
+          session.nativeTurnId = undefined;
+        }
+        session.knowledgeIds = ids;
+        this.changed();
+        return true;
+      }
+      case 'knowledge.cloudRevoke': {
+        this.idleSettings();
+        const libraryId = uuid(action.libraryId);
+        await this.knowledge.revokeCloud(libraryId);
+        for (const session of this.state.sessions) {
+          if (!session.knowledgeIds?.includes(libraryId) || !session.knowledgeRunIds?.length) continue;
+          session.nativeId = undefined;
+          session.nativeTurnId = undefined;
+        }
+        this.changed();
+        this.flushPersistence();
+        return true;
+      }
+      case 'knowledge.preview': return this.knowledge.search([uuid(action.libraryId)],action.query.slice(0,1000),action.depth,'',AbortSignal.timeout(120000));
+      case 'knowledge.openSource': {
+        const ids = action.sessionId ? this.session(action.sessionId).knowledgeIds ?? [] : action.libraryId ? [uuid(action.libraryId)] : [];
+        const source = await this.knowledge.sourceFile(ids,uuid(action.chunkId));
+        const failure = await this.openKnowledgeSource?.(source.filename);
+        if (failure) throw new Error(failure);
+        return source.locator;
+      }
+      case 'knowledge.memories': return this.knowledge.memories(uuid(action.libraryId));
+      case 'knowledge.memoryChange': return this.knowledge.changeMemory(uuid(action.libraryId),uuid(action.id),action.operation);
+      case 'knowledge.memoryRevise': return this.knowledge.reviseMemory(uuid(action.libraryId),uuid(action.id),action.text);
+      case 'knowledge.memoryAuto': return this.knowledge.allowAutomaticMemory(uuid(action.libraryId),action.enabled);
+    }
+  }
+
   private async tool(agent: AgentRecord, name: string, args: any, signal: AbortSignal): Promise<ToolOutput> {
     const id = agent.sessionId;
     const run = this.runs.get(id); if (!run || run.controller.signal.aborted) throw new Error('任务已停止。');
     signal.throwIfAborted();
+    if (knowledgeTools.some(tool => tool.name === name)) {
+      const session = this.session(id);
+      const ids = session.knowledgeIds ?? [];
+      if (!ids.length) return { success: false, errorKind: 'denied', contentItems: [{ type: 'inputText', text: '请先为当前会话关联知识库。' }] };
+      const libraries = await this.knowledge.validateLibraries(ids);
+      const toolData = (data: unknown, scopes?: string[]): ToolOutput => {
+        if (scopes?.length) {
+          session.knowledgeRunIds = [...new Set([...(session.knowledgeRunIds ?? []),agent.runId])];
+          this.changed();
+        }
+        return { success: true, materialScopes: scopes, contentItems: [{ type: 'inputText', text: JSON.stringify(data) }] };
+      };
+      if (name === 'knowledge_sources') return toolData(libraries.map(library => ({ id: library.id, name: library.name, provider: library.provider })));
+      if (name === 'memory_propose') {
+        if (agent.grant.mode === 'plan' || agent.parentId) return { success: false, errorKind: 'denied', contentItems: [{ type: 'inputText', text: '当前任务不能提交记忆。' }] };
+        const proposed = await this.knowledge.propose(ids[0],id,args.kind,args.text,JSON.stringify({ runId: session.runId, kind: 'agent-proposal' }));
+        return toolData({ status: proposed ? '待审核' : '没有新增候选，内容重复、无效或含敏感信息。' });
+      }
+      if (agent.grant.approvalMode === 'ask' && !await this.dragon.approveTool(agent,'读取知识库',String(args.query ?? args.id ?? ''))) {
+        return { success: false, errorKind: 'denied', contentItems: [{ type: 'inputText', text: '用户未批准读取。' }] };
+      }
+      const profile = this.state.settings.profiles.find(item => item.id === agent.profileId);
+      const service = agent.profileId ? profile ? knowledgeService(profile.baseUrl) : 'unknown' : 'Codex';
+      const local = service.startsWith('local:');
+      const scopesFor = (items: { libraryId: string }[]) => [...new Set(items.map(item => materialScope(item.libraryId,service)))];
+      const authorize = async (items: { libraryId: string; text: string }[]) => {
+        if (local) return true;
+        for (const library of libraries) {
+          const excerpts = items.filter(item => item.libraryId === library.id);
+          if (!excerpts.length || await this.knowledge.cloudAllowed(library.id,service)) continue;
+          const approved = await run.hooks.request({ id: randomUUID(), kind: 'approval', forceManual: true,
+            title: '授权发送知识库片段', details: library.name + '\n服务：' + service + '\n\n' + excerpts.map(item => item.text).join('\n\n').slice(0,35000) }, signal);
+          if (approved !== true || signal.aborted) return false;
+          await this.knowledge.authorizeCloud(library.id,service);
+        }
+        return true;
+      };
+      if (name === 'knowledge_read') {
+        const data = await this.knowledge.read(ids,args.id,args.parent === true);
+        if (await authorize([data])) return toolData({ source: data, contentIsReference: true },scopesFor([data]));
+      } else if (name === 'memory_search') {
+        const hits = await this.knowledge.searchMemory(ids,args.query);
+        if (await authorize(hits)) return toolData({ hits, contentIsReference: true },scopesFor(hits));
+      } else {
+        const context = session.messages.filter(message => message.role === 'user').slice(-3).map(message => message.text).join('\n');
+        const data = await this.knowledge.search(ids,args.query,args.depth ?? 'fast',context,signal);
+        if (await authorize(data.hits.map(hit => ({ libraryId: hit.libraryId, text: hit.text + (hit.parent ? '\n\n' + hit.parent : '') })))) {
+          const citations = data.hits.map(hit => ({ ...hit, citation: '[' + hit.label + ' · ' + hit.locator + ']' }));
+          const records = new Map((session.knowledgeCitations ?? []).map(item => [item.runId + ':' + item.id,item]));
+          for (const hit of data.hits) records.set(agent.runId + ':' + hit.id,
+            { runId: agent.runId, id: hit.id, label: hit.label, locator: hit.locator });
+          session.knowledgeCitations = [...records.values()].slice(-80);
+          this.changed();
+          return toolData({ ...data, hits: citations, contentIsReference: true },scopesFor(data.hits));
+        }
+      }
+      return { success: false, errorKind: 'denied', contentItems: [{ type: 'inputText', text: '未获准将知识片段发送给当前模型。' }] };
+    }
     if(name==='pet_memory_read') {
       const query=String(args.query??'').toLowerCase();return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(this.state.memory.filter(m=>m.text.toLowerCase().includes(query)).slice(-100))}]};
     }
@@ -603,19 +801,31 @@ export class Runtime extends EventEmitter {
     if (!agent.grant.terminal || !agent.grant.folders.length) throw new Error('该 Agent 未获命令执行权限。');
     const command = args?.command; if (typeof command !== 'string' || !command.trim() || command.length > 32000) throw new Error('命令参数无效。');
     const cwd = agent.grant.folders[0];
-    const approved = await this.dragon.approveTool(agent, '执行 PowerShell 命令', `目录：${cwd}\n\n${command}\n\n此命令按当前 Windows 账号的权限运行。`);
-    if (approved !== true || signal.aborted) return {success:false,errorKind:signal.aborted?'cancelled':'denied',contentItems:[{type:'inputText',text:'命令未获批准，未执行。'}]};
-    const operation=[...s.tools].reverse().find(t=>t.agentId===agent.id&&t.name==='pet_terminal'&&t.runId===agent.runId&&t.status==='running');
-    const publish=(result:string,exitCode?:number|null)=>{if(operation)run.hooks.tool({id:operation.id,name:operation.name,cwd,result,exitCode,status:'running',startedAt:operation.startedAt??Date.now()});};
-    return new Promise(resolve => {
-      const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-      let output = '',lastUpdate=0,timedOut=false;publish('');const collect = (v: Buffer) => { output = (output + v.toString()).slice(-64000); if(Date.now()-lastUpdate>150){lastUpdate=Date.now();publish(output);} }; child.stdout.on('data', collect); child.stderr.on('data', collect);
-      const abort = () => { if (child.pid) spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); };
-      const timer = setTimeout(()=>{timedOut=true;abort();}, 120000); signal.addEventListener('abort', abort, { once: true }); if (signal.aborted) abort();
-      child.on('error', e => { clearTimeout(timer); signal.removeEventListener('abort', abort); resolve({ success: false, contentItems: [{ type: 'inputText', text: e.message }] }); });
-      child.on('close', code => { clearTimeout(timer); signal.removeEventListener('abort', abort);publish(output,code); resolve({ errorKind:timedOut||signal.aborted?'unknown':code===0?undefined:'service', facts:!signal.aborted&&!timedOut&&code!==null?{exitCode:code}:undefined, success: code === 0 && !signal.aborted&&!timedOut, contentItems: [{ type: 'inputText', text: `${timedOut?'命令超过 120 秒，已停止。\n':''}退出码：${code}\n${output}` }] }); });
+    const hostReason = typeof args.hostReason === 'string' ? args.hostReason.trim() : '';
+    const hostAllowed = !!hostReason;
+    if (hostAllowed && agent.parentId) throw new Error('子任务不能请求宿主终端权限。');
+    const approved = hostAllowed
+      ? (await run.hooks.request({ id: randomUUID(), kind: 'approval', forceManual: true, title: '单次放行宿主 PowerShell',
+        details: `工作目录：${cwd}\n原因：${hostReason}\n命令以当前 Windows 用户权限运行。\n\n${command}` }, signal)) === true
+      : await this.dragon.approveTool(agent, '执行隔离 PowerShell 命令', `工作目录：${cwd}\n\n${command}\n\n命令在副本中运行，网络关闭。\n`);
+    if (!approved || signal.aborted) return { success: false, errorKind: signal.aborted ? 'cancelled' : 'denied', contentItems: [{ type: 'inputText', text: '命令未获批准。' }] };
+    const operation = [...s.tools].reverse().find(tool => tool.agentId === agent.id && tool.name === 'pet_terminal' && tool.runId === agent.runId && tool.status === 'running');
+    const publish = (result: string, exitCode?: number | null) => {
+      if (operation) run.hooks.tool({ id: operation.id, name: operation.name, cwd, result, exitCode, status: 'running', startedAt: operation.startedAt ?? Date.now() });
+    };
+    const result = await this.commandSandbox.execute({
+      cwd, command, hostAllowed, signal, publish,
+      approveChanges: async () => !signal.aborted,
     });
+    publish(result.output, result.code);
+    const success = result.code === 0 && !result.timedOut && !signal.aborted && !('writebackDenied' in result && result.writebackDenied);
+    return {
+      success,
+      errorKind: result.timedOut || signal.aborted ? 'unknown' : success ? undefined : 'service',
+      facts: result.code !== null && !result.timedOut && !signal.aborted ? { exitCode: result.code } : undefined,
+      contentItems: [{ type: 'inputText', text: `${result.timedOut ? '命令超时。\n' : ''}退出码：${result.code}\n${result.applied.length ? '已写回：' + result.applied.join('、') + '\n' : ''}${result.output}` }],
+    };
   }
   async stop(id: string) { const s = this.session(id), run = this.runs.get(id); if (!run) return; s.status = 'stopping'; run.controller.abort(); this.changed(); await (s.backend === 'dragon' ? this.dragon : this.codex).cancel(s); }
-  async dispose() { for (const run of this.runs.values()) run.controller.abort(); await Promise.allSettled([this.dragon.dispose(), this.codex.dispose()]); await Promise.allSettled([...this.runs.values()].map(v => v.done)); this.flushPersistence(); this.store.close(); }
+  async dispose() { for (const run of this.runs.values()) run.controller.abort(); await Promise.allSettled([this.dragon.dispose(), this.codex.dispose(), this.knowledge.close()]); await Promise.allSettled([...this.runs.values()].map(v => v.done)); this.flushPersistence(); this.store.close(); }
 }

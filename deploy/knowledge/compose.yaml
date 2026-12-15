@@ -1,0 +1,28 @@
+services:
+  postgres:
+    image: ${DRAGON_PGVECTOR_IMAGE:-pgvector/pgvector:1.0.0-pg17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dragon_knowledge
+      POSTGRES_USER: dragon_agent
+      POSTGRES_PASSWORD: ${DRAGON_KNOWLEDGE_PASSWORD:?Set DRAGON_KNOWLEDGE_PASSWORD}
+    ports:
+      - 127.0.0.1:55432:5432
+    volumes:
+      - knowledge-data:/var/lib/postgresql/data
+    mem_limit: 1024m
+  parser:
+    build: .
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:58321:8080
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    mem_limit: 768m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  knowledge-data:

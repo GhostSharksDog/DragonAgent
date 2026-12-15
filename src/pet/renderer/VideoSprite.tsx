@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { SkinData } from '../shared/types';
 import { videoNeedsFlip } from '../shared/video';
+import type { GaitPlayback } from '../shared/locomotion';
 
 interface VideoSpriteProps {
   skin: SkinData;
@@ -14,6 +15,10 @@ interface VideoSpriteProps {
   mirror?: boolean;
   /** Playback speed multiplier for idle and manual running. */
   playbackRate?: number;
+  motion?: GaitPlayback;
+  onMotionFrame?: (id: number, time: number) => void;
+  onMotionEnd?: (id: number) => void;
+  seekTo?: number;
 }
 
 /** video 只解码不出图，画面统一画到 canvas 上。 */
@@ -39,14 +44,17 @@ const decodeOnly: React.CSSProperties = {
  * 播放被拒（窗口还没显示、被遮挡、系统省电）只算「稍后再试」，不能当成素材损坏，
  * 否则一次时机不对就会把整只宠物换成蛋。只有解码真的报错才交给 onError。
  */
-export function VideoSprite({ skin, animationKey, width, height, mirror = false, playbackRate = 1, onError, onEnded }: VideoSpriteProps) {
+export function VideoSprite({ skin, animationKey, width, height, mirror = false, playbackRate = 1, onError, onEnded, motion, onMotionFrame, onMotionEnd, seekTo }: VideoSpriteProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const host = useRef<HTMLDivElement>(null);
+  const wakePainter = useRef<() => void>(() => {});
   const slots = useRef<(HTMLVideoElement | null)[]>([]);
   const front = useRef(0);
   const ended = useRef(onEnded);
   ended.current = onEnded;
-  const currentFile = useRef('');
+  const activeMotion = useRef<GaitPlayback | undefined>(undefined);
+  const motionHandlers = useRef({ onMotionFrame, onMotionEnd, motion });
+  motionHandlers.current = { onMotionFrame, onMotionEnd, motion };
   // 切动作时留一帧快照，与新画面交叉淡化，避免姿势硬跳。
   const fadeRef = useRef<{ bitmap: HTMLCanvasElement; start: number } | null>(null);
   const manifest = skin.manifest;
@@ -90,14 +98,20 @@ export function VideoSprite({ skin, animationKey, width, height, mirror = false,
       if (!current || current.readyState < 2) {
         // 视频刚开始加载时帧回调还没注册，先低频重试，避免第一帧永远不出现。
         retryTimer = window.setTimeout(() => { retryTimer = 0; paint(); }, 100);
-      } else if ('requestVideoFrameCallback' in current) {
+      } else if (current.paused) {
+        if (current.seeking) retryTimer = window.setTimeout(() => { retryTimer = 0; paint(); }, 35);
+      } else if (typeof current.requestVideoFrameCallback === 'function') {
         videoSource = current;
-        videoFrame = current.requestVideoFrameCallback(() => { videoFrame = 0; paint(); });
+        videoFrame = current.requestVideoFrameCallback((_now, metadata) => {
+          videoFrame = 0;
+          if (currentVideo() === current) paint(metadata.mediaTime);
+          else paint();
+        });
       } else {
-        frame = requestAnimationFrame(paint);
+        frame = requestAnimationFrame(() => { frame = 0; paint(current.currentTime); });
       }
     };
-    const paint = () => {
+    const paint = (mediaTime?: number) => {
       if (stopped) return;
       const source = currentVideo();
       const fade = fadeRef.current;
@@ -126,6 +140,18 @@ export function VideoSprite({ skin, animationKey, width, height, mirror = false,
           } else if (fade) fadeRef.current = null;
         }
       }
+      const active = activeMotion.current, handlers = motionHandlers.current;
+      if (active && handlers.motion?.id === active.id && source && mediaTime !== undefined && !source.seeking && mediaTime >= active.start - .05) {
+        handlers.onMotionFrame?.(active.id, Math.min(active.end, mediaTime));
+        if (mediaTime >= active.end - .025) {
+          if (active.loop) source.currentTime = active.start;
+          else {
+            source.pause();
+            activeMotion.current = undefined;
+            handlers.onMotionEnd?.(active.id);
+          }
+        }
+      }
       schedule();
     };
     const onVisibility = () => {
@@ -134,6 +160,7 @@ export function VideoSprite({ skin, animationKey, width, height, mirror = false,
       schedule();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    wakePainter.current = () => { cancel(); lastKey = ''; paint(); };
     paint();
     return () => {
       stopped = true;
@@ -147,11 +174,10 @@ export function VideoSprite({ skin, animationKey, width, height, mirror = false,
     if (elements.length !== 2 || !video) return;
     let cancelled = false, retry = 0;
     const url = `${base}${video.file.split('/').map(encodeURIComponent).join('/')}`;
-    const loop = video.loop !== false;
+    const loop = !motion && video.loop !== false;
     const targetIndex = front.current === 0 ? 1 : 0;
     const target = elements[targetIndex], outgoing = elements[front.current];
-    const same = currentFile.current === url && target.dataset.file === url;
-    currentFile.current = url;
+    const same = target.dataset.file === url;
     target.dataset.file = url;
     target.loop = loop;
     target.playbackRate = rate;
@@ -159,12 +185,26 @@ export function VideoSprite({ skin, animationKey, width, height, mirror = false,
     // 解码真的失败才值得报错；自动播放被拒只是时机问题。
     const onDecodeError = () => onError?.(`宠物动画加载失败：${video.file}`);
     target.onerror = onDecodeError;
-    const onEnd = () => ended.current?.();
+    const onEnd = () => {
+      if (motion?.loop) {
+        target.currentTime = motion.start;
+        void target.play().catch(() => undefined);
+      } else if (motion) motionHandlers.current.onMotionEnd?.(motion.id);
+      else ended.current?.();
+    };
     target.addEventListener('ended', onEnd);
 
     const start = async () => {
       if (cancelled) return;
       try {
+        if (motion && target.readyState < 1) return;
+        if (seekTo !== undefined) {
+          target.pause();
+          target.currentTime = Math.min(Math.max(0, seekTo), target.duration - .05);
+          bringForward();
+          return;
+        }
+        if (motion && Math.abs(target.currentTime - motion.start) > .025) target.currentTime = motion.start;
         await target.play();
         if (cancelled) return;
         retry = 0;
@@ -195,22 +235,26 @@ export function VideoSprite({ skin, animationKey, width, height, mirror = false,
         }
       }
       front.current = targetIndex;
+      activeMotion.current = motion;
+      wakePainter.current();
       if (outgoing && outgoing !== target) {
         window.setTimeout(() => { if (!cancelled && outgoing !== elements[front.current]) outgoing.pause(); }, FADE_MS + 120);
       }
     };
 
-    if (same) {
-      target.currentTime = 0;
-      void start();
-    } else {
-      target.src = url;
-      void start();
-    }
-    return () => { cancelled = true; target.onerror = null; target.removeEventListener('ended', onEnd); };
-    // 只认「切到哪个文件」和画布尺寸，同一动画不因快照刷新而重播。
+    if (same && target.readyState >= 1) target.currentTime = motion?.start ?? 0;
+    else if (!same) target.src = url;
+    target.addEventListener('loadedmetadata', start, { once: true });
+    if (target.readyState >= 1) void start();
+    return () => {
+      cancelled = true;
+      target.onerror = null;
+      target.removeEventListener('ended', onEnd);
+      target.removeEventListener('loadedmetadata', start);
+    };
+    // 只在动作或片段更换时切换解码槽。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base, video?.file, video?.loop, width, height]);
+  }, [base, video?.file, video?.loop, animationKey, motion?.id, seekTo]);
 
   // Apply a speed change to the currently playing slots immediately.
   useEffect(() => {
@@ -221,11 +265,14 @@ export function VideoSprite({ skin, animationKey, width, height, mirror = false,
   useEffect(() => {
     const resume = () => {
       if (document.visibilityState !== 'visible') return;
-      for (const element of slots.current) void element?.play().catch(() => undefined);
+      if (seekTo === undefined) {
+        const element = slots.current[front.current];
+        if (element?.src) void element.play().catch(() => undefined);
+      }
     };
     document.addEventListener('visibilitychange', resume);
     return () => document.removeEventListener('visibilitychange', resume);
-  }, []);
+  }, [seekTo]);
 
   useEffect(() => () => {
     for (const element of slots.current) { element?.pause(); element?.removeAttribute('src'); }

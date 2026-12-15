@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { SkinData } from '../shared/types';
 import { animationFrameAt, skinFrameLayout, skinRegionClipPath } from '../shared/types';
+import type { GaitPlayback } from '../shared/locomotion';
 
 interface FrameSpriteProps {
   skin: SkinData;
@@ -9,6 +10,8 @@ interface FrameSpriteProps {
   width: number;
   height: number;
   onError?: (message: string) => void;
+  motion?: GaitPlayback;
+  onMotionFrame?: (id: number, time: number) => void;
 }
 
 /** Holds decoded source images and swaps complete images atomically; React does not animate frames. */
@@ -54,10 +57,12 @@ export function FrameSprite(props: FrameSpriteProps) {
         if (latestSignature.current !== signature) { scheduled = window.setTimeout(render, 50); return; }
         const current = latest.current, manifest = current.skin.manifest;
         const animation = manifest.animations[current.animationKey] ?? manifest.animations.idle;
-        const clockKey = `${base}\0${current.animationKey}\0${JSON.stringify(animation)}`;
+        const clockKey = `${base}\0${current.animationKey}\0${current.motion?.id ?? ''}\0${JSON.stringify(animation)}`;
         if (fallbackClock.current.key !== clockKey) fallbackClock.current = { key: clockKey, startedAt: Date.now() };
         const startedAt = typeof current.startedAt === 'number' && Number.isFinite(current.startedAt) ? current.startedAt : fallbackClock.current.startedAt;
-        const now = Date.now(), frame = animationFrameAt(animation, now, startedAt);
+        const now = Date.now();
+        const elapsed = Math.max(0, now - startedAt) * (current.motion?.rate ?? 1);
+        const frame = animationFrameAt(animation, startedAt + elapsed, startedAt);
         const layout = skinFrameLayout(manifest, animation, frame), image = images.get(layout.frame);
         if (!image) { latest.current.onError?.('角色动作缺少已解码图片。'); return; }
         const key = `${current.animationKey}/${frame}/${current.width}/${current.height}/${startedAt}`;
@@ -72,6 +77,7 @@ export function FrameSprite(props: FrameSpriteProps) {
           Object.assign(image.dataset, diagnostic); Object.assign(element.dataset, diagnostic);
           // Moving an already decoded element avoids a transient empty src/undecoded frame.
           if (region.firstElementChild !== image) region.replaceChildren(image);
+          if (current.motion) current.onMotionFrame?.(current.motion.id, elapsed / 1000);
         }
         // 静态/低帧率素材不需要 60fps 重绘；按动画 fps 安排下一次即可。
         const fps = Math.max(1, Math.min(60, animation.fps || 12));

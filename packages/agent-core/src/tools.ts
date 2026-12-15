@@ -2,6 +2,7 @@ import Ajv from 'ajv';
 import type { ValidateFunction } from 'ajv';
 import type { ToolContext, ToolDefinition, ToolResult, ToolSchema, ToolMiddleware } from './types.js';
 import { BudgetExceeded } from './types.js';
+import { withDeadline } from './supervision.js';
 /** One shared gate for effects whose conflicts cannot be proven disjoint. Reads may overlap. */
 export class ExecutionGate {
   private tail: Promise<unknown> = Promise.resolve();
@@ -28,6 +29,7 @@ export class ToolRegistry {
     return () => { if (this.tools.get(definition.name)?.definition === definition) this.tools.delete(definition.name); };
   }
   canParallel(name:string) { const d=this.tools.get(name)?.definition;return d?.effect==='read'&&d.parallelSafe===true; }
+  effect(name: string) { return this.tools.get(name)?.definition.effect; }
   allowed(name:string, agent:ToolContext['agent']) { return agent.grant?.mode!=='plan' || this.tools.get(name)?.definition.planSafe===true; }
   schemas(): ToolSchema[] { return [...this.tools.values()].map(({ definition: d }) => ({ name: d.name, description: d.description, parameters: d.parameters })); }
   async call(name: string, args: unknown, context: ToolContext): Promise<ToolResult> {
@@ -44,7 +46,10 @@ export class ToolRegistry {
       const observedContext=():ToolContext=>Object.freeze({...context,agent:structuredClone(context.agent)});
       for(const middleware of this.middleware) await middleware.beforeExecute?.(name, Object.freeze(structuredClone(args as Record<string, unknown>)), observedContext());
       context.signal.throwIfAborted();
-      const result = await item.definition.execute(args as Record<string, unknown>, context);
+      const result = item.definition.approval === 'managed' && !item.definition.timeoutMs
+        ? await item.definition.execute(args as Record<string, unknown>, context)
+        : await withDeadline(context.signal, item.definition.timeoutMs ?? 180_000,
+          signal => item.definition.execute(args as Record<string, unknown>, { ...context, signal }));
       if (!result || typeof result.text !== 'string') throw new Error('工具返回格式无效。');
       for(const middleware of this.middleware) await middleware.afterExecute?.(name, Object.freeze(structuredClone(result)), observedContext());
       return result;

@@ -5,11 +5,15 @@ import type { ToolRegistry } from './tools.js';
 import type { ToolResult } from './types.js';
 import { createHash } from 'node:crypto';
 export interface McpServerConfig { id: string; name: string; enabled: boolean; transport: 'stdio' | 'streamable-http'; command?: string; args?: string[]; url?: string; key?: string }
+export interface StdioIsolation {
+  launch(command: string, args: string[]): { command: string; args: string[]; cwd: string; env: Record<string, string> };
+}
 export interface McpConnectionState { id: string; state: 'disabled' | 'connecting' | 'connected' | 'error'; tools: number; error?: string }
 type Entry = { config: McpServerConfig; client?: Client; transport?: StdioClientTransport | StreamableHTTPClientTransport; remove: (() => void)[]; connecting?: Promise<void>; stopped: boolean };
 export class McpManager {
   private entries = new Map<string, Entry>();
-  constructor(private registry: ToolRegistry, private status: (state: McpConnectionState) => void, private home: string, private timeouts = { connect: 15000, call: 60000 }) {}
+  constructor(private registry: ToolRegistry, private status: (state: McpConnectionState) => void, private home: string,
+    private timeouts = { connect: 15000, call: 60000 }, private isolation?: StdioIsolation) {}
   async configure(servers: McpServerConfig[]) {
     await this.dispose();
     await Promise.all(servers.map(async config => { if (!config.enabled) return this.status({ id: config.id, state: 'disabled', tools: 0 }); const entry: Entry = { config, remove: [], stopped: false }; this.entries.set(config.id, entry); await this.connect(entry).catch(() => undefined); }));
@@ -24,8 +28,11 @@ export class McpManager {
     const c = new Client({ name: 'dragon-agent', version: '0.2.0' }, { capabilities: {} });
     const env: Record<string, string> = {}; for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA']) if (process.env[key]) env[key] = process.env[key]!;
     if (e.config.key) env.API_KEY = e.config.key;
-    const transport = e.config.transport === 'stdio' ? new StdioClientTransport({ command: e.config.command!, args: e.config.args ?? [], cwd: this.home, env, stderr: 'pipe' }) : new StreamableHTTPClientTransport(new URL(e.config.url!), { requestInit: { headers: e.config.key ? { Authorization: `Bearer ${e.config.key}` } : {} } });
     try {
+      const launch = e.config.transport === 'stdio' && this.isolation ? this.isolation.launch(e.config.command!, e.config.args ?? []) : undefined;
+      const transport = e.config.transport === 'stdio'
+        ? new StdioClientTransport({ ...(launch ?? { command: e.config.command!, args: e.config.args ?? [], cwd: this.home, env }), stderr: 'pipe' })
+        : new StreamableHTTPClientTransport(new URL(e.config.url!), { requestInit: { headers: e.config.key ? { Authorization: `Bearer ${e.config.key}` } : {} } });
       await c.connect(transport, { signal: AbortSignal.timeout(this.timeouts.connect) });
       if (transport instanceof StdioClientTransport) transport.stderr?.on('data', () => {});
       const tools: any[] = []; let cursor: string | undefined; const seen = new Set<string>();

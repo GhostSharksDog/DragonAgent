@@ -7,11 +7,11 @@ import { ModelPicker, ReasoningPicker, DeepSeekReasoningPicker, codexLabel, effo
 
 const modes: { id: PermissionMode; name: string; icon: string; help: string }[] = [
   { id: 'ask', name: '全请求批准', icon: 'shield', help: '工具读取、文件操作和命令均请求确认。' },
-  { id: 'auto', name: '帮我批准', icon: 'auto', help: '自动批准工具与命令。文件和浏览器工具遵循授权范围；命令以当前系统账号权限运行。' },
-  { id: 'full', name: '完全放开', icon: 'unlock', help: '自动批准，允许访问其他目录和网站；命令以当前系统账号权限运行。' },
+  { id: 'auto', name: '帮我批准', icon: 'auto', help: '自动批准范围内的操作。命令在隔离工作区运行，访问宿主需单次确认。' },
+  { id: 'full', name: '完全放开', icon: 'unlock', help: '自动批准并允许访问其他目录和网站。命令仍使用隔离工作区，访问宿主需单次确认。' },
 ];
 const MAX_DROP = 32 * 1024 * 1024;
-type Menu = { kind: 'add' | 'history' | 'permissions' | 'model' | 'reasoning'; anchor: HTMLElement };
+type Menu = { kind: 'add' | 'history' | 'permissions' | 'model' | 'reasoning' | 'knowledge'; anchor: HTMLElement };
 export function Composer({ session, sessions, profiles, catalog, act, small = false, simple = false, details }: {
   session: AgentSession; sessions: AgentSession[]; profiles: ModelProfile[]; catalog: CodexCatalog; act(a: Action): Promise<unknown>; small?: boolean; simple?: boolean; details?(): void;
 }) {
@@ -20,6 +20,20 @@ export function Composer({ session, sessions, profiles, catalog, act, small = fa
   // 只忽略自己经 IPC 往返回来的旧草稿，外部设置（会话切换、清空、队列恢复）仍然同步；组合输入期间一律不动。
   const remember = (text: string) => { echo.current = [...echo.current.filter(v => v !== text), text].slice(-40); };
   const [menu, setMenu] = useState<Menu | null>(null), [search, setSearch] = useState(''), [adding, setAdding] = useState(false);
+  const [libraries, setLibraries] = useState<import('../shared/knowledge').KnowledgeLibrary[]>([]);
+  const [libraryStatus,setLibraryStatus] = useState('');
+  useEffect(() => {
+    if (menu?.kind !== 'knowledge') return;
+    let live = true;
+    setLibraryStatus('正在读取…');
+    void act({ type: 'knowledge.status' }).then(result => {
+      if (!live) return;
+      const catalog = result as { libraries?: import('../shared/knowledge').KnowledgeLibrary[]; error?: string };
+      setLibraries(catalog.libraries ?? []);
+      setLibraryStatus(catalog.error ?? (catalog.libraries?.length ? '' : '请先在知识库页面创建知识库。'));
+    }).catch(error => { if (live) setLibraryStatus(String(error)); });
+    return () => { live = false; };
+  }, [menu, act]);
   const [dragging, setDragging] = useState(false), [dropError, setDropError] = useState('');
   const dragDepth = useRef(0);
   // A drag that leaves the window or is cancelled must never leave the hint stuck on screen.
@@ -83,6 +97,8 @@ export function Composer({ session, sessions, profiles, catalog, act, small = fa
       <button className="composer-control plus-button" aria-label="添加文件或关联聊天" title="添加文件或关联聊天" aria-haspopup="menu" aria-expanded={menu?.kind === 'add' || menu?.kind === 'history'} disabled={adding} onClick={e => toggle('add', e.currentTarget)}>{adding ? '…' : <Icon name="plus" size={21}/>}</button>
       <button className={`composer-control permission-trigger ${mode.id}`} aria-label="当前对话权限等级" aria-haspopup="menu" aria-expanded={menu?.kind === 'permissions'} data-mode={mode.id} disabled={busy || adding} onClick={e => toggle('permissions', e.currentTarget)}><Icon name={mode.icon} size={16}/><span>{mode.name}</span><Icon name="chevron" size={13}/></button>
       <button className="composer-control folder-chip" disabled={busy || adding} title={session.workspace || '选择工作文件夹'} aria-label={session.workspace ? `工作目录：${session.workspace}` : '选择工作文件夹'} onClick={() => void act({ type: 'session.workspace', id: session.id })}><Icon name="folder" size={16}/><span>{session.workspace?.split(/[\\/]/).pop() || '选择工作文件夹'}</span></button>
+      <button className="composer-control folder-chip" type="button" disabled={busy} title="为此会话选择知识库"
+        onClick={event=>toggle('knowledge',event.currentTarget)}><Icon name="book" size={14}/>知识库{session.knowledgeIds?.length ? ' '+session.knowledgeIds.length : ''}</button>
     </div>}{simple && !!attachments.length && <button className="simple-attachments" onClick={details}>{attachments.length} 份附件</button>}<div className="composer-send">{session.mode==='plan'&&<button className="composer-control plan-indicator" title="计划模式：仅下一轮，先讨论与只读检查" disabled={busy||!!session.queuedMessages?.length} onClick={()=>void act({type:'session.mode',id:session.id,mode:'execute'})}>计划中</button>}
       {!simple && <button className={`composer-control model-trigger ${session.backend}`} aria-label="当前对话模型" aria-haspopup="menu" aria-expanded={menu?.kind === 'model'} title={session.backend === 'codex' ? `${modelName} · ${session.reasoningEffort ?? '默认推理强度'}` : profile ? `${profile.name} · ${profile.model}` : '选择模型'} disabled={busy || adding} onClick={e => toggle('model', e.currentTarget)}><Icon name={session.backend === 'codex' ? 'model' : 'spark'} size={15}/><span>{modelName}</span><Icon name="chevron" size={13}/></button>}
       {!simple && (session.backend === 'codex' || deepseekReady) && <button className="composer-control reasoning-trigger" aria-label="选择推理强度" title={`推理强度：${session.backend === 'codex' ? effortLabel(session.reasoningEffort) : effortLabel(reasoningValue)}`} aria-haspopup="dialog" aria-expanded={menu?.kind === 'reasoning'} disabled={busy || adding} onClick={e => toggle('reasoning', e.currentTarget)}><Icon name="lightning" size={14}/><span>{session.backend === 'codex' ? effortLabel(session.reasoningEffort) : effortLabel(reasoningValue)}</span><Icon name="chevron" size={12}/></button>}
@@ -93,6 +109,17 @@ export function Composer({ session, sessions, profiles, catalog, act, small = fa
       {menu.kind === 'history' && <><div className="menu-dialog-heading"><strong>关联聊天记录</strong><button aria-label="关闭聊天选择" onClick={close}><Icon name="close" size={16}/></button></div><input className="chat-search" aria-label="查找聊天" placeholder="搜索聊天标题…" value={search} onChange={e => setSearch(e.target.value)}/><div className="chat-picker-list">{sessions.filter(s => s.id !== session.id && s.title.toLowerCase().includes(search.toLowerCase())).map(s => <button key={s.id} onClick={() => void add({ type: 'session.attachChat', id: session.id, sourceId: s.id })}><span>{s.title}</span><small>{s.messages.length} 条消息</small></button>)}</div><p className="menu-footnote">加入文字快照，原聊天不会改变。</p></>}
       {menu.kind === 'permissions' && <><div className="menu-heading">对话权限</div>{modes.map(m => <button key={m.id} role="menuitemradio" aria-checked={mode.id === m.id} className={`menu-option ${m.id} ${mode.id === m.id ? 'selected' : ''}`} onClick={() => { close(); void act({ type: 'session.permissionMode', id: session.id, mode: m.id }); }}><span className="menu-option-icon"><Icon name={m.icon} size={19}/></span><span className="menu-option-copy"><strong>{m.name}</strong><small>{m.help}</small></span><span className="menu-check">{mode.id === m.id && <Icon name="check" size={16}/>}</span></button>)}</>}
       {menu.kind === 'reasoning' && (session.backend === 'codex' ? <ReasoningPicker session={session} catalog={catalog} act={act} openModels={() => setMenu({ ...menu, kind: 'model' })}/> : <DeepSeekReasoningPicker session={session} profiles={profiles} act={act} openModels={() => setMenu({ ...menu, kind: 'model' })}/>)}
+      {menu.kind === 'knowledge' && <>
+        <div className="menu-heading">会话知识库</div>
+        {libraryStatus && <p role="status">{libraryStatus}</p>}
+        {libraries.map(library=>{
+          const ids=session.knowledgeIds??[], checked=ids.includes(library.id);
+          return <button key={library.id} className="menu-action" role="menuitemcheckbox" aria-checked={checked}
+            onClick={()=>void act({type:'knowledge.attach',sessionId:session.id,ids:checked?ids.filter(id=>id!==library.id):[...ids,library.id]})}>
+            {checked?'✓ ':''}{library.name}
+          </button>;
+        })}
+      </>}
       {menu.kind === 'model' && <ModelPicker session={session} profiles={profiles} catalog={catalog} act={act} close={close}/>}
     </Popover>}
   </div>;
