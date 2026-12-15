@@ -35,7 +35,7 @@ export type LedgerRecord = {
   callId: string;
   name: string;
   fingerprint: string;
-} & ({ state: 'dispatched' } | { state: 'finished'; result: ToolResult });
+} & ({ state: 'dispatched' } | { state: 'finished'; result: ToolResult; reconciliation?: 'verified-applied' | 'verified-not-applied' });
 
 export interface StepCheckpoint {
   phase: 'model' | 'before-tool' | 'after-tool' | 'step' | 'paused' | 'migration';

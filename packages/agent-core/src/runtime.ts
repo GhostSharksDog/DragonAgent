@@ -469,17 +469,22 @@ export class AgentRuntime {
         await this.save(node.agent, { phase: 'after-tool', callId: call.id }, { type: 'tool.finished', callId: call.id, result }, { ...identity, state: 'finished', result });
         return;
       }
-      budget.beforeTool();
-      await this.save(node.agent, { phase: 'before-tool', callId: call.id }, { type: 'tool.started', call }, { ...identity, state: 'dispatched' });
-      try {
-        JSON.parse(call.arguments || '{}');
-        if (!this.schemas(node.agent).some(tool => tool.name === call.name)) throw new Error('工具尚未加载或不属于当前任务可用范围。');
-        result = await this.options.tools.call(call.name, args, this.context(node, call.id));
-      } catch (error) {
-        result = { text: (error as Error).message, isError: true, errorKind: node.controller.signal.aborted ? 'unknown' : 'validation' };
-        if (error instanceof BudgetExceeded) {
-          await this.save(node.agent, { phase: 'after-tool', callId: call.id }, { type: 'tool.finished', callId: call.id, result }, { ...identity, state: 'finished', result });
-          throw error;
+      const reconciled = effect !== 'read' && effect !== 'control'
+        ? await this.options.store.reconciledOperation?.(node.agent, identity.name, identity.fingerprint) : undefined;
+      if (reconciled) result = reconciled;
+      else {
+        budget.beforeTool();
+        await this.save(node.agent, { phase: 'before-tool', callId: call.id }, { type: 'tool.started', call }, { ...identity, state: 'dispatched' });
+        try {
+          JSON.parse(call.arguments || '{}');
+          if (!this.schemas(node.agent).some(tool => tool.name === call.name)) throw new Error('工具尚未加载或不属于当前任务可用范围。');
+          result = await this.options.tools.call(call.name, args, this.context(node, call.id));
+        } catch (error) {
+          result = { text: (error as Error).message, isError: true, errorKind: node.controller.signal.aborted ? 'unknown' : 'validation' };
+          if (error instanceof BudgetExceeded) {
+            await this.save(node.agent, { phase: 'after-tool', callId: call.id }, { type: 'tool.finished', callId: call.id, result }, { ...identity, state: 'finished', result });
+            throw error;
+          }
         }
       }
     }

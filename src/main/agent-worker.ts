@@ -120,6 +120,10 @@ async function dispatch(method: string, args: any) {
     if (registry.effect(args.name) !== 'read' && await store.unresolvedOperation(agent,args.name,fingerprint)) {
       return { text: '先前相同操作的结果未知，请先核对。', isError: true, errorKind: 'denied' };
     }
+    if (registry.effect(args.name) !== 'read') {
+      const reconciled = await store.reconciledOperation(agent,args.name,fingerprint);
+      if (reconciled) return reconciled;
+    }
     const identity = { sessionId: agent.sessionId, agentId: agent.id, runId: agent.runId, callId, name: args.name, fingerprint };
     const info = { agentId: agent.id, sessionId: agent.sessionId, runId: agent.runId, time: Date.now() };
     const entry = await store.reserveOperation(agent, { ...info, type: 'tool.started', call: { id: callId, name: args.name, arguments: JSON.stringify(args.arguments) } }, { ...identity, state: 'dispatched' });

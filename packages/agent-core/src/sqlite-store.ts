@@ -148,6 +148,15 @@ export class SqliteSessionStore implements SessionStore {
       .get(agent.sessionId, name, fingerprint);
   }
 
+  async reconciledOperation(agent: AgentRecord, name: string, fingerprint: string) {
+    const row = this.db.prepare(`SELECT json FROM execution_operations WHERE session_id=?
+      AND json_extract(json,'$.name')=? AND json_extract(json,'$.fingerprint')=?
+      AND json_extract(json,'$.reconciliation')='verified-applied' LIMIT 1`).get(agent.sessionId,name,fingerprint);
+    if (!row) return undefined;
+    const entry = decode<LedgerRecord>(row.json);
+    return entry.state === 'finished' ? entry.result : undefined;
+  }
+
   resetAgent(sessionId: string) {
     this.transaction(() => {
       this.writeEvent({ agentId: sessionId, runId: sessionId, sessionId, time: Date.now(), type: 'agent.removed' });
@@ -163,7 +172,7 @@ export class SqliteSessionStore implements SessionStore {
       if (entry?.state !== 'finished' || entry.result.errorKind !== 'unknown') throw new Error('这项操作已核对或没有未知结果。');
       const result = { text: outcome === 'verified-applied' ? '用户核对后确认操作已发生。' : '用户核对后确认操作未发生，可重新授权提交。',
         isError: outcome === 'verified-not-applied', errorKind: outcome === 'verified-not-applied' ? 'denied' as const : undefined };
-      this.saveOperation({ ...entry, result });
+      this.saveOperation({ ...entry, result, reconciliation:outcome });
       this.writeEvent({ agentId, runId, sessionId, time: Date.now(), type: 'tool.reconciled', callId, outcome });
     });
   }

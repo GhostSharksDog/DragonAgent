@@ -83,7 +83,15 @@ test('a dispatched side effect is blocked by its canonical arguments after a res
   assert.equal((await reopened.rebuild('s'))[0].status,'interrupted');
   await reopened.reconcile('s','r','s','original','verified-not-applied');
   assert.equal(await reopened.unresolvedOperation(next,call.name,fingerprint),false);
+  const another = { ...reservation, callId:'confirmed' };
+  await reopened.reserveOperation(agent,{...event,call:{...call,id:another.callId}},another);
   reopened.close();
+  const verified=new SqliteSessionStore(file);
+  await verified.reconcile('s','r','s','confirmed','verified-applied');
+  assert.equal(await verified.unresolvedOperation(next,call.name,fingerprint),false);
+  assert.equal((await verified.reconciledOperation(next,call.name,fingerprint))?.isError,false);
+  assert.equal(await verified.reconciledOperation({...next,sessionId:'different-session'},call.name,fingerprint),undefined);
+  verified.close();
 });
 
 test('local code and CSV parsing preserve symbols, locators, and quoted cells', async () => {

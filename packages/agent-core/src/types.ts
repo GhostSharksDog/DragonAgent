@@ -90,6 +90,7 @@ export interface SessionStore {
   commit?(agent: AgentRecord, event: AgentEvent, checkpoint?: import('./execution-state.js').StepCheckpoint, operation?: import('./execution-state.js').LedgerRecord): Promise<AgentEvent>;
   operation?(agent: AgentRecord, callId: string): Promise<import('./execution-state.js').LedgerRecord | undefined>;
   unresolvedOperation?(agent: AgentRecord, name: string, fingerprint: string): Promise<boolean>;
+  reconciledOperation?(agent: AgentRecord, name: string, fingerprint: string): Promise<ToolResult | undefined>;
   journal?(sessionId: string): Promise<AgentRecord[]>;
 }
 export type ToolErrorKind = 'validation' | 'denied' | 'timeout' | 'cancelled' | 'service' | 'unknown';
