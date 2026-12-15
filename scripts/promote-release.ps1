@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$version = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw | ConvertFrom-Json).version
+$version = (Get-Content -LiteralPath (Join-Path $projectRoot 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
 function WorkspacePath([string] $relative) {
   $resolved = [IO.Path]::GetFullPath((Join-Path $projectRoot $relative))
   if (-not $resolved.StartsWith($projectRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw "Path outside workspace: $resolved" }
@@ -8,9 +8,9 @@ function WorkspacePath([string] $relative) {
 }
 $source = WorkspacePath "release/$version/win-unpacked"
 $target = WorkspacePath 'release/win-unpacked'
-$report = Get-Content -LiteralPath (WorkspacePath 'test-results/release-check.json') -Raw | ConvertFrom-Json
+$report = Get-Content -LiteralPath (WorkspacePath 'test-results/release-check.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($report.version -ne $version -or $report.prohibited.Count -ne 0 -or -not $report.compiledCodeMatches) { throw 'Run release-check.mjs before promotion.' }
-$manifest = Get-Content -LiteralPath (Join-Path $source 'resources/app/package.json') -Raw | ConvertFrom-Json
+$manifest = Get-Content -LiteralPath (Join-Path $source 'resources/app/package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($manifest.version -ne $version) { throw 'Release version mismatch.' }
 $running = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.StartsWith($target + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.ExecutablePath.StartsWith($source + '\', [StringComparison]::OrdinalIgnoreCase)) })
 if ($running.Count) { throw 'DragonAgent is still running. Finish tasks and exit it before promotion.' }
@@ -30,12 +30,14 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $stage = WorkspacePath ".cache/promote-$version-$stamp"
 Copy-Item -LiteralPath $source -Destination $stage -Recurse
 foreach ($file in Get-ChildItem -LiteralPath $source -File -Recurse) {
-  $relative = [IO.Path]::GetRelativePath($source, $file.FullName)
+  $prefix = $source + [IO.Path]::DirectorySeparatorChar
+  if (-not $file.FullName.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw "File outside release directory: $($file.FullName)" }
+  $relative = $file.FullName.Substring($prefix.Length)
   if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $stage $relative)).Hash) { throw "Copy hash mismatch: $relative" }
 }
 $backup = $null
 if (Test-Path -LiteralPath $target) {
-  $oldVersion = (Get-Content -LiteralPath (Join-Path $target 'resources/app/package.json') -Raw | ConvertFrom-Json).version
+  $oldVersion = (Get-Content -LiteralPath (Join-Path $target 'resources/app/package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
   if ($oldVersion -notmatch '^\d+\.\d+\.\d+[-\w.]*$') { throw 'Invalid previous version.' }
   $backup = WorkspacePath ".cache/legacy-release-$oldVersion-$stamp"
   Move-Item -LiteralPath $target -Destination $backup

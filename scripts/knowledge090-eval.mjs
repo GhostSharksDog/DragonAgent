@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,6 +24,7 @@ const limit = Math.max(1,Number(DRAGON_RAG_EVAL_LIMIT) || cases.length);
 const selected = DRAGON_RAG_RERANKER ? cases.filter(test => test.category==='multihop').slice(0,limit) : cases.slice(0,limit);
 const files = [...new Set(selected.flatMap(test => test.evidence.map(item => item.file)))];
 const corpus = await mkdtemp(resolve('.cache/knowledge090-corpus-'));
+const sourceDigests = [];
 for (const item of cases.flatMap(test => test.evidence)) {
   assert.ok((await readFile(item.file,'utf8')).includes(item.anchor), 'Stale gold anchor: '+item.file+' · '+item.anchor);
 }
@@ -36,6 +38,7 @@ for (const file of files) {
     const excerpts = [...indices].map(index=>lines.slice(Math.max(0,index-1),index+2).join('\n').slice(0,1600));
     await writeFile(destination,excerpts.join('\n\n'));
   } else await copyFile(file,destination);
+  sourceDigests.push({ file, sha256:createHash('sha256').update(await readFile(destination)).digest('hex') });
 }
 const indexes = DRAGON_RAG_RERANKER ? [['hybrid','fast'],['hybrid','multihop']] : DRAGON_RAG_EVAL_DEEP === '1'
   ? [['hybrid','deep'],['hybrid','multihop']] : [['lexical','fast'],['vector','fast'],['hybrid','fast'],['bm25','fast'],['hybrid','multihop']];
@@ -84,10 +87,20 @@ try {
   }
   const check = await manager.search([lib],'SQLite checkpoint','fast','',AbortSignal.timeout(60_000),'lexical');
   if (check.hits.length) await assert.rejects(manager.read([],check.hits[0].id,false));
+  const strictResults = results.find(row => row.mode==='hybrid' && row.depth==='fast');
+  const multihopResults = results.find(row => row.mode==='hybrid' && row.depth==='multihop');
+  const gate = strictResults && multihopResults ? {
+    ae10Delta: multihopResults.multihop.ae10 - strictResults.multihop.ae10,
+    singleRecall5Delta: multihopResults.single.recall5 - strictResults.single.recall5,
+    eligible: DRAGON_RAG_EVAL_FAST !== '1' && selected.length === cases.length &&
+      multihopResults.multihop.ae10 - strictResults.multihop.ae10 >= .10 &&
+      multihopResults.single.recall5 - strictResults.single.recall5 >= -.02,
+  } : undefined;
   const file = DRAGON_RAG_RERANKER ? 'knowledge090-rerank.json' : DRAGON_RAG_EVAL_DEEP === '1' ? 'knowledge090-deep.json'
     : DRAGON_RAG_EVAL_FAST === '1' ? 'knowledge090-quick.json' : 'knowledge090-eval.json';
   await writeFile('test-results/'+file,
-    JSON.stringify({ files:listed.length, documents:files, caseCount:selected.length, elapsedIndex, results },null,2));
+    JSON.stringify({ files:listed.length, documents:sourceDigests, scope:DRAGON_RAG_EVAL_FAST === '1' ? 'excerpts' : 'full', caseCount:selected.length, elapsedIndex,
+      evaluatorRssBytes:process.memoryUsage().rss, gate, results },null,2));
 } finally {
   if (lib) await manager.removeLibrary(lib).catch(()=>undefined);
   await manager.close();

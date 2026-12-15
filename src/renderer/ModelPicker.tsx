@@ -58,15 +58,20 @@ export function DeepSeekReasoningControl({ session, profile, act, openModels }: 
   const options = DEEPSEEK_EFFORTS, selectedValue = deepseekEffort(session.reasoningEffort), selected = Math.max(0, options.findIndex(e => e.value === selectedValue));
   const [index, setIndex] = useState(selected), [burst, setBurst] = useState(false), [saving, setSaving] = useState(false);
   const pending = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const changedBySlider = useRef(false);
   useEffect(() => { setIndex(selected); }, [selected, profile.id]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const max = options.length - 1, current = options[index] ?? options[selected];
   const change = (next: number) => { setIndex(next); if (next === max && max > 0 && index < max) { setBurst(true); clearTimeout(timer.current); timer.current = setTimeout(() => setBurst(false), 1400); } };
   const commit = async (next: number, effort?: string) => {
     if (pending.current) return;
+    changedBySlider.current = false;
     pending.current = true; setSaving(true);
     try { const ok = await act({ type: 'session.reasoning', id: session.id, effort }); if (ok === undefined) setIndex(selected); }
     finally { pending.current = false; setSaving(false); }
+  };
+  const finishDrag = (next: number) => {
+    if (changedBySlider.current) void commit(next,options[next]?.value);
   };
   return <section className={`reasoning-control ${index === max && max > 0 ? 'at-max' : ''} ${burst ? 'peak-burst' : ''}`} aria-label="DeepSeek 推理设置" aria-busy={saving}>
     <div className="reasoning-heading"><Icon name="lightning" size={15}/><strong title={current.description} aria-live="polite">{effortLabel(current.value)}</strong><button aria-label="恢复默认推理强度" title="恢复 DeepSeek 默认：高" disabled={saving} onMouseDown={e => e.preventDefault()} onClick={() => { const next = Math.max(0, options.findIndex(e => e.value === 'high')); change(next); void commit(next, undefined); }}><Icon name="reset" size={15}/></button></div>
@@ -74,7 +79,12 @@ export function DeepSeekReasoningControl({ session, profile, act, openModels }: 
     <div className="reasoning-track" style={{ '--effort-fill': `${max ? index / max * 100 : 100}%` } as React.CSSProperties}>
       <div className="reasoning-glow" aria-hidden="true"/><span className="reasoning-burst" aria-hidden="true">✦</span>
       <div className="reasoning-dots" aria-hidden="true">{options.map((e, i) => <i key={e.value} className={i <= index ? 'filled' : ''} title={effortLabel(e.value)}/>)}</div>
-      <input type="range" aria-label="DeepSeek 推理强度" aria-valuetext={`${effortLabel(current.value)} (${current.value})`} min={0} max={max} step={1} value={index} disabled={saving} onChange={e => change(Number(e.target.value))} onPointerUp={e => void commit(Number(e.currentTarget.value), options[Number(e.currentTarget.value)]?.value)} onKeyUp={e => { if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key)) void commit(Number(e.currentTarget.value), options[Number(e.currentTarget.value)]?.value); }} onBlur={e => void commit(Number(e.currentTarget.value), options[Number(e.currentTarget.value)]?.value)}/>
+      <input type="range" aria-label="DeepSeek 推理强度" aria-valuetext={`${effortLabel(current.value)} (${current.value})`} min={0} max={max} step={1} value={index} disabled={saving} onChange={event => {
+        changedBySlider.current=true;
+        change(Number(event.target.value));
+      }} onPointerUp={event => finishDrag(Number(event.currentTarget.value))} onKeyUp={event => {
+        if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)) finishDrag(Number(event.currentTarget.value));
+      }} onBlur={event => finishDrag(Number(event.currentTarget.value))}/>
     </div>
     <span className="sr-only" role="status">{saving ? '正在保存' : '下一条消息生效'}</span>
   </section>;
