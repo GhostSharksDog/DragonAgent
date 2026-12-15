@@ -57,6 +57,7 @@ export interface AgentRecord {
   phase?: import('./execution-state.js').ExecutionPhase;
   budget?: import('./supervision.js').BudgetSnapshot;
   inbox?: string[];
+  scopedInbox?: Message[];
   goal?:string;
   evidence?:Record<string,{name:string;isError:boolean;facts?:ToolFacts}>;
   steps?: TaskStep[];

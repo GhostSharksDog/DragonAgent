@@ -42,6 +42,35 @@ test('children execute concurrently, parent waits, effects serialize and nested 
   assert.equal((await store.listAgents('s')).filter(a => a.parentId && a.status === 'completed').length, 3);
 });
 
+test('knowledge stays within an authorized profile when delegating', async () => {
+  const registry = new ToolRegistry();
+  const other = { ...profile, id:'other' };
+  registry.register({
+    name:'read_protected', description:'', effect:'read', parameters:{type:'object'},
+    execute:async () => ({text:'PRIVATE_REFERENCE',materialScopes:['library:local']}),
+  });
+  let childStarted = false;
+  const { runtime } = harness(async request => {
+    assert.equal(request.profile.id,'p');
+    if (request.messages[0].text.startsWith('你是 DragonAgent 的子')) {
+      childStarted = true;
+      assert.ok(request.messages[1].materialScopes?.includes('library:local'));
+      return response({role:'assistant',text:'child done'});
+    }
+    const names=request.messages.filter(message=>message.role==='tool').map(message=>message.name);
+    if (!names.length) return response(tool('read_protected',{}));
+    if (names.length===1) return response(tool('agent_spawn',{title:'other',task:'PRIVATE_REFERENCE',profileId:'other'},'first'));
+    if (names.length===2) {
+      assert.equal(request.messages.at(-1)?.isError,true);
+      return response(tool('agent_spawn',{title:'same',task:'PRIVATE_REFERENCE'},'second'));
+    }
+    if (!names.includes('agent_wait')) return response(tool('agent_wait',{}));
+    return response({role:'assistant',text:'finished'});
+  },registry,new MemorySessionStore(),{profiles:() => [profile,other]});
+  assert.equal((await runtime.run({sessionId:'scoped',profileId:'p',prompt:'delegate',grant})).status,'completed');
+  assert.ok(childStarted);
+});
+
 test('duplicate call IDs reuse saved results and do not repeat a side effect', async () => {
   let effects = 0, requests = 0; const tools = new ToolRegistry();
   tools.register({ name: 'write_once', description: '', parameters: { type: 'object' }, effect: 'write', execute: async () => { effects++; return { text: 'saved' }; } });
