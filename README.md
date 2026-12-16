@@ -1,8 +1,8 @@
 # DragonAgent
 
-银白龙娘主题的 Windows 桌面 Agent 工作台。1.0 候选版使用 Python LangGraph 调度普通 Agent、计划模式、双模型协作、子 Agent 和 RAG，使用 TypeScript 处理工具、权限、模型协议、预算、事件记录与安全隔离。插画助手和旧桌宠工坊继续复用独立 TypeScript 内核。见 [LangGraph 构建与恢复](docs/LANGGRAPH-WINDOWS.md)。
+银白龙娘主题的 Windows 桌面 Agent 工作台。1.0 使用 Python LangGraph 调度普通 Agent、计划模式、双模型协作、子 Agent 和 RAG，使用 TypeScript 处理工具、权限、模型协议、预算、事件记录与安全隔离。插画助手和旧桌宠工坊继续复用独立 TypeScript 内核。见 [LangGraph 构建与恢复](docs/LANGGRAPH-WINDOWS.md)。
 
-0.9.0 源码位于 `codex/dragonagent-0.9.0` 分支。本机固定启动目录已更新。Windows 安装包、便携 ZIP 和 SHA256 由构建脚本生成。
+1.0.0 源码位于 `codex/dragonagent-1.0.0` 分支。Windows 安装包、便携 ZIP 和 SHA256 由构建脚本生成。
 
 ## 0.9.0 主要变化
 
@@ -26,8 +26,8 @@
 ### 使用发行版
 
 - 本机固定入口 `release\win-unpacked\DragonAgent.exe`
-- 安装包 `release\0.9.0\DragonAgent-Setup-0.9.0.exe`
-- 便携 ZIP `release\0.9.0\DragonAgent-0.9.0-win.zip`
+- 安装包 `release\1.0.0\DragonAgent-Setup-1.0.0.exe`
+- 便携 ZIP `release\1.0.0\DragonAgent-1.0.0-win.zip`
 
 解压便携版后保留可执行文件旁的全部资源目录。升级旧版时，应用在迁移前备份桌面数据库。
 
