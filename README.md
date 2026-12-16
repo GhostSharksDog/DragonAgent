@@ -1,11 +1,17 @@
-# DragonAgent 0.7.0
+# DragonAgent 0.9.0
 
 银白龙娘主题的 Windows 桌面 Agent 工作台。图形界面使用 Electron + React，Agent 执行循环、工具注册、审批、预算、摘要和恢复由仓库内的自研 TypeScript 内核 `packages/agent-core` 完成；本仓库不依赖 DSH SDK 或第三方 Agent 框架。
 
-> **当前状态：0.7.0 候选，不是正式发布。**
-> 源码已推送 GitHub `main`（最新 `b80b328`）。真实火山方舟付费生成和真实 Pixiv 登录验收尚未完成，固定启动目录 `release\win-unpacked` 尚未替换。候选安装包、ZIP 与 SHA256 见下方「验证与发行状态」。
+0.9.0 源码位于 `codex/dragonagent-0.9.0` 分支。本机固定启动目录已更新。Windows 安装包、便携 ZIP 和 SHA256 由构建脚本生成。
 
-## 0.7.0 主要变化
+## 0.9.0 主要变化
+
+- **工作台**重新组织导航、知识库、检索证据与设置。支持浅色与深色、缩放和减少动效。
+- **本地知识库**使用 PostgreSQL、pgvector 和 Qwen。支持文档与代码索引、片段级增量更新、混合检索、BM25、查询改写和 HyDE。多跳证据扩展与本地重排可按需启用。
+- **执行与恢复**沿用 0.8.0 的状态机、步骤检查点、事件日志、幂等账本和 Windows AppContainer。SQLite v6 将会话与大字段分表保存，窗口间通过差量同步。
+- 本机离线知识库的安装、授权和模型配置见[知识库部署指南](docs/KNOWLEDGE-DEPLOY.md)。
+
+## 既有能力
 
 - **一次性计划模式**：手动开启只对下一条消息生效；计划期只读调查，`plan_submit` 提交结构化计划，确认后才执行。没有产出计划时自动回到执行模式；提交计划后可确认执行或点“继续修改”再次进入；提示词明确要求“先制定计划”时只对当前轮启用。
 - **聊天内切换模型**：Dragon 与 Codex 之间、不同 Dragon API 连接之间都在当前聊天内切换，不另开聊天；下一条消息携带最近对话摘录。协作模式可在模型菜单顶部直接退出。
@@ -19,11 +25,11 @@
 
 ### 使用发行版
 
-- 候选解压版：`release\0.7.0\win-unpacked\DragonAgent.exe`
-- 候选安装包：`release\0.7.0\DragonAgent-Setup-0.7.0.exe`
-- 候选便携 ZIP：`release\0.7.0\DragonAgent-0.7.0-win.zip`
+- 本机固定入口 `release\win-unpacked\DragonAgent.exe`
+- 安装包 `release\0.9.0\DragonAgent-Setup-0.9.0.exe`
+- 便携 ZIP `release\0.9.0\DragonAgent-0.9.0-win.zip`
 
-解压便携版后保留可执行文件旁的全部资源目录。本机固定入口 `release\win-unpacked` 目前仍可能是旧版本，不能当作 0.7.0 验收依据。
+解压便携版后保留可执行文件旁的全部资源目录。升级旧版时，应用在迁移前备份桌面数据库。
 
 ### 首次配置
 
@@ -42,7 +48,7 @@
 - 统一时间线、消息版本、任务树、文件产物预览、上下文/Token 状态条。
 - 附件支持 UTF-8 文本/代码、PDF、DOCX、PNG/JPEG/WebP/GIF；单文件最多 32 MB，每条消息最多 10 份。图片导入会生成适配副本，原文件不变。
 - 自研通道总上下文上限 512K tokens，并与模型配置窗口取较小值；约 80% 开始压缩，完整历史和大工具输出保存为本地附件。
-- 三档权限：**全请求批准**、**帮我批准**、**完全放开**。命令以当前 Windows 账号运行，审批和范围检查不是操作系统级容器。
+- 三档权限为**全请求批准**、**帮我批准**、**完全放开**。常规命令在 Windows AppContainer 中执行，显式放行的单次宿主命令使用当前 Windows 账号。
 - 子 Agent 不扩大父任务授权；父子任务均持久化目标、状态、用量和结果。停止主任务会取消整棵任务树。
 - 请求重试不会重放已执行的工具；结果未知的操作不会自动重复提交或重放审批。
 
@@ -100,7 +106,7 @@
   - `studio/`、`illustration/`、`workshop/`：云端桌宠、插画和历史工坊素材。
 - 密钥通过 Electron `safeStorage` 加密，不写入模型配置或日志；聊天与桌宠共享本地数据。
 - 仓库不包含账号、密钥、数据库或浏览器用户目录；发行包会检查违禁文件。
-- 命令和 MCP 程序以当前 Windows 账号权限运行。需要更强隔离时应使用独立系统账号或虚拟机。
+- 本地 stdio MCP 使用 AppContainer 启动独立程序。远程 MCP 通过已配置的 HTTP 连接调用，遵循相应的授权规则。
 
 ## 开发
 
@@ -137,6 +143,8 @@ node scripts/release-check.mjs
 ### 目录
 
 - `packages/agent-core`：独立 Agent 内核、协议适配、工具注册/审批、预算、摘要、SQLite/内存存储。
+- `packages/knowledge-core`：独立 TypeScript 检索编排包。数据库、嵌入和重排由宿主适配。
+- `src/main/knowledge`：PostgreSQL 检索、文档和代码拆分、索引、项目记忆及本地模型生命周期。
 - `src/main/agent-worker.ts`：Electron 独立后台进程中的内核宿主。
 - `src/main/dragon.ts`、`runtime.ts`：桌面与内核 RPC、会话状态和系统能力。
 - `src/main/studio`：方舟客户端、预算/恢复状态机、FFmpeg 媒体与桌宠库。
@@ -147,25 +155,10 @@ node scripts/release-check.mjs
 
 ## 验证与发行状态
 
-以下结果基于当前源码 `b80b328`：
-
-- `pnpm test`：**91 通过、0 失败**。
-- `pnpm typecheck`、`pnpm build`：通过（Vite 主 chunk 体积警告仍在）。
-- 已通过：工作台/队列、计划模式一次性与提示词触发、聊天内模型切换、云端桌宠模拟状态机、真实 FFmpeg 媒体链路、桌宠库、外观/尺寸/缩放矩阵、插画布局、原生标题栏、真实 ComfyUI 冷启动 + Animagine 单图、打包冒烟。
-- **未完成**：真实方舟付费立绘/视频验收、真实 Pixiv 登录/识图验收、真实云端账单核对、安装包签名与 FFmpeg GPL 分发合规最终确认。
-- **未执行**：替换固定入口 `release\win-unpacked`、创建 GitHub Release。
-
-### 候选产物
-
-`release/0.7.0/` 下已生成并通过 `release-check`：
-
-| 文件 | 大小 | SHA256 |
-|---|---|---|
-| `DragonAgent-Setup-0.7.0.exe` | 312.9 MB | `3125e24239d15ab1a1639083dd6cac36b8499aacd957cea59f3c5cd2f36ee6f8` |
-| `DragonAgent-0.7.0-win.zip` | 423.6 MB | `5c36b14b07e2d12d48a5a7ebe85224428d31f22f0090fed69d9229407416b708` |
-| `dragon-agent-core-0.4.0.tgz` | 61 KB | `f4e304adb6cda52c2b5c760d66ff339710b9bf3c500193b018e5fecccb205665` |
-
-校验文件：`release/0.7.0/SHA256SUMS.txt`。产物在 `.gitignore` 中，不随源码提交。
+- TypeScript 构建通过，100 项自动检查通过。Windows 原生工作台、数据库升级、真实 pgvector 和 Qwen 索引、便携包启动均已验收。
+- 120 题完整语料对照中，快速混合的 Recall@10 为 69.5%，多跳为 71.4%。多跳未满足自动启用门槛，自动策略沿用快速混合。[检索评测数据](docs/knowledge090-evaluation.json)
+- 真实云端服务回归和 NSIS 安装过程仍需验收。验收明细与截图见[0.9.0 实施记录](docs/0.9.0-PROGRESS.md)。
+- 校验文件为 `release/0.9.0/SHA256SUMS.txt`。发行产物由构建脚本生成，GitHub 分支提供源码和验收文档。
 
 ## 文档
 

@@ -25,6 +25,8 @@ docker compose -f deploy/knowledge/compose.yaml up -d --build
 
 深度和多跳检索可选用兼容 llama.cpp 排序池化的 GGUF 权重。在环境设置填写本地重排路径后，应用只向本机 llama-server 的重排接口提交最多 16 个候选。重排超时或配置错误时会展示原因，并继续使用规则排序。可参考 [Qwen3-Reranker 模型卡](https://huggingface.co/Qwen/Qwen3-Reranker-0.6B) 与 [llama.cpp 重排接口](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-reranking-rerank-documents-according-to-a-given-query)。
 
+本机实测使用 [gorse-io 的 Qwen3-Reranker-0.6B Q4_K_M GGUF](https://huggingface.co/gorse-io/Qwen3-Reranker-0.6B-GGUF/tree/7af0c7c371b5ad3daf771ce4f6d091a4d38c799a)，SHA256 为 `5290f5b9a2636be40baf807feafcfb222e0c4670a083fb3447d87993566190a9`。12 道多证据诊断题中重排完成 10 题，2 题超时回退。响应时间优先时使用快速混合。[对照结果](0.9.0-PROGRESS.md)
+
 需要百炼向量时，在应用内加密保存密钥，然后显式创建使用百炼的知识库。文档片段和查询会发给百炼。云端聊天读取检索结果需要另行授权。
 
 建议先使用本地 Qwen，便于离线导入私有资料，也无需承担逐片段的 API 费用。索引量较大且本机吞吐不足时，可以新建百炼向量库，单独切换索引来源。同一个库沿用建库时的向量模型，切换向量模型需要重建文件索引。
@@ -45,7 +47,7 @@ docker compose -f deploy/knowledge/compose.yaml up -d --build
 node --import tsx scripts/knowledge090-eval.mjs
 ```
 
-`DRAGON_RAG_EVAL_FAST=1` 使用标注附近的实际源码摘录作快速诊断。报告将这次结果写入独立文件。移除该变量后使用完整源文件。`DRAGON_RAG_EVAL_DEEP=1` 增加需要本地小模型的深度检索对照。
+`DRAGON_RAG_EVAL_FAST=1` 使用标注附近的实际源码摘录作快速诊断。报告将这次结果写入独立文件。移除该变量后使用完整源文件。`DRAGON_RAG_EVAL_DEEP=1` 运行需要本地小模型的深度检索对照。设置 `DRAGON_RAG_RERANKER` 为本地重排模型路径会选取多证据题，在同一个索引中对比快速混合、多跳以及多跳加重排。`DRAGON_RAG_EVAL_LIMIT` 可控制诊断运行的题量。默认运行 120 题。
 
 库中正文、索引和记忆存于 Docker 持久化卷。把数据库备份与 DragonAgent 应用数据分开管理。卸载应用前可在界面删除知识库，或自行保留 Docker 卷供以后恢复。
 

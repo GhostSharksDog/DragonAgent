@@ -60,7 +60,17 @@ try {
   const hits = await page.locator('.knowledge-hit').allTextContents();
   assert.ok(hits.some(text=>text.includes('ledger.md')));
   await page.screenshot({path:'test-results/knowledge090-real-search.png',animations:'disabled'});
-  console.log('Native Electron saved credentials, created a library, indexed three files with actual Qwen embeddings, and displayed BM25 citations.');
+  await page.getByRole('button',{name:'文件',exact:true}).click();
+  const source = page.locator('.source-row').filter({hasText:'history.md'});
+  page.once('dialog',dialog=>dialog.accept());
+  await source.getByRole('button',{name:'移除',exact:true}).click();
+  await source.waitFor({state:'detached'});
+  assert.equal((await act({type:'knowledge.sources',libraryId})).length,2);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'清空索引',exact:true}).click();
+  await page.getByText('文件索引已清空，可以使用新的向量模型重新导入。').waitFor();
+  assert.equal((await act({type:'knowledge.sources',libraryId})).length,0);
+  console.log('Native Electron saved credentials, indexed actual Qwen embeddings, displayed BM25 citations, and refreshed after removing and resetting sources.');
 } finally {
   if (libraryId) await page.evaluate(libraryId=>window.dragon.action({type:'knowledge.delete',libraryId}),libraryId).catch(()=>undefined);
   await app.close();

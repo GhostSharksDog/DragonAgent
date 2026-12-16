@@ -654,14 +654,24 @@ export class Runtime extends EventEmitter {
       }
       case 'knowledge.sources': return this.knowledge.sources(uuid(action.libraryId));
       case 'knowledge.sourcePreview': return this.knowledge.previewSource(uuid(action.libraryId),uuid(action.sourceId));
-      case 'knowledge.removeSource': return this.knowledge.removeSource(uuid(action.libraryId),uuid(action.sourceId));
-      case 'knowledge.resetSources': this.idleSettings(); return this.knowledge.resetSources(uuid(action.libraryId));
+      case 'knowledge.removeSource': {
+        await this.knowledge.removeSource(uuid(action.libraryId), uuid(action.sourceId));
+        return true;
+      }
+      case 'knowledge.resetSources': {
+        this.idleSettings();
+        await this.knowledge.resetSources(uuid(action.libraryId));
+        return true;
+      }
       case 'knowledge.index': {
         const files = await this.chooseKnowledgeFiles?.(action.from);
         if (files?.length) await this.knowledge.index(uuid(action.libraryId),files,action.from === 'repository');
         return true;
       }
-      case 'knowledge.retryIndex': return this.knowledge.retryIndex(uuid(action.libraryId));
+      case 'knowledge.retryIndex': {
+        await this.knowledge.retryIndex(uuid(action.libraryId));
+        return true;
+      }
       case 'knowledge.cancel': this.knowledge.cancel(); return true;
       case 'knowledge.attach': {
         const session = this.session(action.sessionId);
@@ -721,9 +731,15 @@ export class Runtime extends EventEmitter {
         return source.locator;
       }
       case 'knowledge.memories': return this.knowledge.memories(uuid(action.libraryId));
-      case 'knowledge.memoryChange': return this.knowledge.changeMemory(uuid(action.libraryId),uuid(action.id),action.operation);
+      case 'knowledge.memoryChange': {
+        await this.knowledge.changeMemory(uuid(action.libraryId), uuid(action.id), action.operation);
+        return true;
+      }
       case 'knowledge.memoryRevise': return this.knowledge.reviseMemory(uuid(action.libraryId),uuid(action.id),action.text);
-      case 'knowledge.memoryAuto': return this.knowledge.allowAutomaticMemory(uuid(action.libraryId),action.enabled);
+      case 'knowledge.memoryAuto': {
+        await this.knowledge.allowAutomaticMemory(uuid(action.libraryId), action.enabled);
+        return true;
+      }
     }
   }
 

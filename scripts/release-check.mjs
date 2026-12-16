@@ -13,7 +13,18 @@ const prohibited = files.filter(file => /(^|[\\/])(?:@deepseek-ai|cordis|dsh|\.r
 assert.deepEqual(prohibited, []);
 const manifest = JSON.parse(await readFile(path.join(app, 'package.json'), 'utf8')); assert.equal(manifest.version, version);
 assert(!Object.keys(manifest.dependencies).some(name => /deepseek-ai|cordis/.test(name)));
-for (const file of ['dist/main/index.cjs', 'dist/main/agent-worker.cjs', 'dist/main/workshop-worker.cjs', 'dist/main/preload.cjs']) assert.equal(createHash('sha256').update(await readFile(file)).digest('hex'), createHash('sha256').update(await readFile(path.join(app, file))).digest('hex'));
+async function verifyFile(file) {
+  const digest = createHash('sha256').update(await readFile(file)).digest('hex');
+  const packaged = createHash('sha256').update(await readFile(path.join(app, file))).digest('hex');
+  assert.equal(packaged, digest, 'Packaged file differs from the build: ' + file);
+}
+const renderer = 'dist/renderer';
+const builtRenderer = (await walk(renderer)).sort();
+assert.deepEqual((await walk(path.join(app, renderer))).sort(), builtRenderer);
+for (const file of [
+  'dist/main/index.cjs', 'dist/main/agent-worker.cjs', 'dist/main/workshop-worker.cjs', 'dist/main/preload.cjs',
+  ...builtRenderer.map(file => path.join(renderer, file)),
+]) await verifyFile(file);
 await access(path.join(app, 'dist/runtime/codex/bin/codex.exe'));
 await access(path.join(app, 'dist/runtime/sandbox/CommandSandbox.exe'));
 await access(path.join(app, 'node_modules/tree-sitter-wasms/out/tree-sitter-typescript.wasm'));

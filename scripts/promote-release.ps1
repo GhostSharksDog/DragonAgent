@@ -12,7 +12,9 @@ $report = Get-Content -LiteralPath (WorkspacePath 'test-results/release-check.js
 if ($report.version -ne $version -or $report.prohibited.Count -ne 0 -or -not $report.compiledCodeMatches) { throw 'Run release-check.mjs before promotion.' }
 $manifest = Get-Content -LiteralPath (Join-Path $source 'resources/app/package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($manifest.version -ne $version) { throw 'Release version mismatch.' }
-$running = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.StartsWith($target + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.ExecutablePath.StartsWith($source + '\', [StringComparison]::OrdinalIgnoreCase)) })
+$sourcePrefix = $source + [IO.Path]::DirectorySeparatorChar
+$targetPrefix = $target + [IO.Path]::DirectorySeparatorChar
+$running = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.StartsWith($targetPrefix, [StringComparison]::OrdinalIgnoreCase) -or $_.ExecutablePath.StartsWith($sourcePrefix, [StringComparison]::OrdinalIgnoreCase)) })
 if ($running.Count) { throw 'DragonAgent is still running. Finish tasks and exit it before promotion.' }
 # Read only the existing app's state; never print credentials or write to its database.
 $idleCheck = @'
@@ -30,9 +32,8 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $stage = WorkspacePath ".cache/promote-$version-$stamp"
 Copy-Item -LiteralPath $source -Destination $stage -Recurse
 foreach ($file in Get-ChildItem -LiteralPath $source -File -Recurse) {
-  $prefix = $source + [IO.Path]::DirectorySeparatorChar
-  if (-not $file.FullName.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw "File outside release directory: $($file.FullName)" }
-  $relative = $file.FullName.Substring($prefix.Length)
+  if (-not $file.FullName.StartsWith($sourcePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw "File outside release directory: $($file.FullName)" }
+  $relative = $file.FullName.Substring($sourcePrefix.Length)
   if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $stage $relative)).Hash) { throw "Copy hash mismatch: $relative" }
 }
 $backup = $null

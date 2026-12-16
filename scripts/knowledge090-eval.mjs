@@ -16,7 +16,6 @@ const settings = {
   ...DEFAULT_KNOWLEDGE, enabled:true, port:Number(DRAGON_RAG_PG_PORT ?? 55438),
   llamaPath:DRAGON_RAG_LLAMA_SERVER, embeddingPath:resolve('.cache/knowledge-models/Qwen3-Embedding-0.6B-Q8_0.gguf'),
   assistantPath:DRAGON_RAG_EVAL_DEEP === '1' ? resolve('.cache/knowledge-models/Qwen3-1.7B-Q8_0.gguf') : '',
-  rerankerPath:DRAGON_RAG_RERANKER || undefined,
 };
 const password = (await readFile('.cache/knowledge-test-secret','utf8')).trim();
 const manager = new KnowledgeManager({ config:()=>settings, secret:async()=>password });
@@ -40,7 +39,7 @@ for (const file of files) {
   } else await copyFile(file,destination);
   sourceDigests.push({ file, sha256:createHash('sha256').update(await readFile(destination)).digest('hex') });
 }
-const indexes = DRAGON_RAG_RERANKER ? [['hybrid','fast'],['hybrid','multihop']] : DRAGON_RAG_EVAL_DEEP === '1'
+const indexes = DRAGON_RAG_RERANKER ? [['hybrid','fast'],['hybrid','multihop'],['hybrid','multihop',DRAGON_RAG_RERANKER]] : DRAGON_RAG_EVAL_DEEP === '1'
   ? [['hybrid','deep'],['hybrid','multihop']] : [['lexical','fast'],['vector','fast'],['hybrid','fast'],['bm25','fast'],['hybrid','multihop']];
 const results = [];
 let lib;
@@ -58,7 +57,9 @@ try {
     const checked = await manager.sourceFile([lib],chunks[0].id);
     return [source.id,checked.filename];
   })));
-  for (const [mode,depth] of indexes) {
+  for (const [mode,depth,rerankerPath] of indexes) {
+    settings.rerankerPath = rerankerPath;
+    const rerank = Boolean(rerankerPath);
     const samples = [];
     for (const { question,evidence,category } of selected) {
       const row = await manager.search([lib],question,depth,'',AbortSignal.timeout(150000),mode);
@@ -79,10 +80,10 @@ try {
       return { size:set.length, recall5:mean('recall5'), recall10:mean('recall10'), ae10:mean('all10'), mrr:mean('reciprocal'), ndcg10:mean('ndcg10'),
         p50Ms:sorted[Math.ceil(sorted.length*.5)-1],p95Ms:sorted[Math.ceil(sorted.length*.95)-1] };
     };
-    const value = { mode,depth,total:describe(samples.filter(s=>s.category!=='unanswerable')),
+    const value = { mode,depth,rerank,total:describe(samples.filter(s=>s.category!=='unanswerable')),
       multihop:describe(samples.filter(s=>s.category==='multihop')), single:describe(samples.filter(s=>s.category==='single')),
       unanswerableWithCandidates:samples.filter(s=>s.category==='unanswerable'&&s.returned>0).length, samples };
-    console.log(JSON.stringify({ mode,depth,total:value.total,multihop:value.multihop }));
+    console.log(JSON.stringify({ mode,depth,rerank,total:value.total,multihop:value.multihop }));
     results.push(value);
   }
   const check = await manager.search([lib],'SQLite checkpoint','fast','',AbortSignal.timeout(60_000),'lexical');
