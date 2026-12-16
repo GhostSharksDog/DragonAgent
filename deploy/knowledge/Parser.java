@@ -7,6 +7,8 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -31,10 +33,17 @@ public final class Parser {
   private static final int LIMIT = 64 * 1024 * 1024;
 
   public static void main(String[] args) throws IOException {
-    var server = HttpServer.create(new InetSocketAddress(8080), 4);
-    server.setExecutor(Executors.newSingleThreadExecutor());
+    int port = Integer.getInteger("dragon.parser.port", 8080);
+    long idleSeconds = Long.getLong("dragon.parser.idleSeconds", 0L);
+    String host = System.getProperty("dragon.parser.host", "0.0.0.0");
+    var server = HttpServer.create(new InetSocketAddress(host, port), 4);
+    var executor = Executors.newSingleThreadExecutor();
+    server.setExecutor(executor);
+    var activeParses = new AtomicInteger();
+    var lastParse = new AtomicLong(System.nanoTime());
     server.createContext("/health", exchange -> respond(exchange, 200, Map.of("ready", true)));
     server.createContext("/parse", exchange -> {
+      activeParses.incrementAndGet();
       try {
         if (!exchange.getRequestMethod().equals("POST")) { respond(exchange, 405, Map.of("error", "POST required")); return; }
         var bytes = exchange.getRequestBody().readNBytes(LIMIT + 1);
@@ -58,9 +67,22 @@ public final class Parser {
         respond(exchange, 200, blocks);
       } catch (Exception failure) {
         respond(exchange, 422, Map.of("error", Objects.toString(failure.getMessage(), "Document parse failed")));
+      } finally {
+        lastParse.set(System.nanoTime());
+        activeParses.decrementAndGet();
       }
     });
     server.start();
+    if (idleSeconds > 0) {
+      var idleTimer = Executors.newSingleThreadScheduledExecutor();
+      idleTimer.scheduleWithFixedDelay(() -> {
+        if (activeParses.get() == 0 && System.nanoTime() - lastParse.get() >= TimeUnit.SECONDS.toNanos(idleSeconds)) {
+          server.stop(3);
+          executor.shutdown();
+          idleTimer.shutdown();
+        }
+      }, idleSeconds, Math.min(idleSeconds, 5), TimeUnit.SECONDS);
+    }
   }
 
   private static void respond(HttpExchange exchange, int status, Object result) throws IOException {
@@ -95,7 +117,7 @@ public final class Parser {
           var output = Files.createTempFile("dragon-ocr-", ".tsv");
           try {
             ImageIO.write(renderer.renderImageWithDPI(index, dpi), "png", file.toFile());
-            var ocr = new ProcessBuilder("tesseract",file.toString(),"stdout","-l","chi_sim+eng","tsv")
+            var ocr = new ProcessBuilder("tesseract",file.toString(),"stdout","-l","chi_sim+eng","-c","tessedit_create_tsv=1")
                 .redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             if (!ocr.waitFor(30, TimeUnit.SECONDS)) { ocr.destroyForcibly(); throw new IOException("OCR timeout on page " + page); }
             if (ocr.exitValue() != 0) throw new IOException("OCR failed on page " + page);

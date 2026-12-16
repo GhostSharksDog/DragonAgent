@@ -7,12 +7,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { KnowledgeManager } from '../src/main/knowledge/manager.ts';
 import { DEFAULT_KNOWLEDGE } from '../src/shared/knowledge.ts';
+import { assistantPath, embeddingPath, llamaPath } from './knowledge-model-paths.mjs';
 
 const settings = { ...DEFAULT_KNOWLEDGE, enabled:true, port:Number(process.env.DRAGON_RAG_PG_PORT ?? 55438),
   parserPort:Number(process.env.DRAGON_RAG_PARSER_PORT ?? 8080),
-  embeddingPath:path.resolve('.cache/knowledge-models/Qwen3-Embedding-0.6B-Q8_0.gguf'),
-  assistantPath:path.resolve('.cache/knowledge-models/Qwen3-1.7B-Q8_0.gguf'),
-  llamaPath:process.env.DRAGON_RAG_LLAMA_SERVER ?? '' };
+  embeddingPath, assistantPath, llamaPath };
 const password = await readFile('.cache/knowledge-test-secret','utf8');
 const makeDir = await mkdtemp(path.join(os.tmpdir(),'dragon-rag-live-'));
 const bridgePath = process.env.DRAGON_RAG_LLAMA_BINDING;

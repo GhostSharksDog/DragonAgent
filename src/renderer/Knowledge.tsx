@@ -96,7 +96,10 @@ export function KnowledgePage({ state, session, act }: { state: Snapshot; sessio
     {notice && <p role="status">{notice}</p>}
     {showEnvironment && <SettingsDrawer title="本地服务与模型" close={() => setShowEnvironment(false)}><section className="knowledge-card">
       {service?.error && service.configured && <p role="status">{service.error}</p>}
-      {service?.configured && !service.error && <p role="status">{service.parserReady ? 'PostgreSQL 与文档解析器已连接。' : 'PostgreSQL 已连接。Office 和 PDF 导入需要启动文档解析器。'}</p>}
+      {service?.configured && !service.error && <div className="knowledge-row">
+        <p role="status">{service.parserReady ? 'PostgreSQL 和文档解析器已连接。' : 'PostgreSQL 已连接，可检索已有资料。导入 Office 或 PDF 前请启动文档解析器。'}</p>
+        <button type="button" disabled={busy} onClick={() => void refresh()}>重新检测连接</button>
+      </div>}
       <form className="knowledge-form" onSubmit={event => {
         event.preventDefault();
         void apply(async () => {

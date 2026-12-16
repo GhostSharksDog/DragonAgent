@@ -5,15 +5,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { KnowledgeManager } from '../src/main/knowledge/manager.ts';
 import { LocalKnowledgeModels } from '../src/main/knowledge/models.ts';
 import { DEFAULT_KNOWLEDGE } from '../src/shared/knowledge.ts';
+import { embeddingPath, llamaPath } from './knowledge-model-paths.mjs';
 
-const llamaPath = process.env.DRAGON_RAG_LLAMA_SERVER;
-assert.ok(llamaPath);
 await mkdir('.cache',{recursive:true});
 const folder = await mkdtemp(resolve('.cache/knowledge090-incremental-'));
 const file = resolve(folder,'ops.md');
 const original = '# Index\n\nA source can be followed through the stable-receipt label.\n\n# Change\n\nThe retail database publishes a daily transaction summary.\n';
-const settings = { ...DEFAULT_KNOWLEDGE, enabled:true, port:Number(process.env.DRAGON_RAG_PG_PORT ?? 55438), llamaPath,
-  embeddingPath:resolve('.cache/knowledge-models/Qwen3-Embedding-0.6B-Q8_0.gguf') };
+const settings = { ...DEFAULT_KNOWLEDGE, enabled:true, port:Number(process.env.DRAGON_RAG_PG_PORT ?? 55438), llamaPath, embeddingPath };
 const password = (await readFile('.cache/knowledge-test-secret','utf8')).trim();
 const model = new LocalKnowledgeModels(()=>settings);
 let embedded = 0;

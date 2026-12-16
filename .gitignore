@@ -18,3 +18,10 @@ auth.json
 *.pfx
 *.tgz
 *.db*
+*.dump
+*.backup
+*.dpapi
+*.gguf
+*.safetensors
+*.ckpt
+postgresql-data/

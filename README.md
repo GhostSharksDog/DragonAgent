@@ -9,7 +9,7 @@
 - **工作台**重新组织导航、知识库、检索证据与设置。支持浅色与深色、缩放和减少动效。
 - **本地知识库**使用 PostgreSQL、pgvector 和 Qwen。支持文档与代码索引、片段级增量更新、混合检索、BM25、查询改写和 HyDE。多跳证据扩展与本地重排可按需启用。
 - **执行与恢复**沿用 0.8.0 的状态机、步骤检查点、事件日志、幂等账本和 Windows AppContainer。SQLite v6 将会话与大字段分表保存，窗口间通过差量同步。
-- 本机离线知识库的安装、授权和模型配置见[知识库部署指南](docs/KNOWLEDGE-DEPLOY.md)。
+- 本机离线知识库的安装、授权和模型配置见[知识库部署指南](docs/KNOWLEDGE-DEPLOY.md)。Windows 原生 PostgreSQL、按需解析与备份恢复见[Windows 部署与恢复](docs/KNOWLEDGE-WINDOWS.md)。
 
 ## 既有能力
 

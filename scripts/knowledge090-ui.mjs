@@ -3,9 +3,8 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { _electron as electron } from '../node_modules/.pnpm/node_modules/playwright-core/index.mjs';
+import { embeddingPath, llamaPath } from './knowledge-model-paths.mjs';
 
-const llama = process.env.DRAGON_RAG_LLAMA_SERVER;
-assert.ok(llama,'Set the absolute DRAGON_RAG_LLAMA_SERVER path.');
 const root = resolve('.runtime/knowledge090-'+Date.now());
 await mkdir(root,{recursive:true});
 const files = [resolve(root,'runtime.md'),resolve(root,'ledger.md'),resolve(root,'history.md')];
@@ -32,8 +31,8 @@ try {
   await setting.getByLabel('启用知识库').check();
   await setting.getByLabel('PostgreSQL 端口').fill(process.env.DRAGON_RAG_PG_PORT ?? '55438');
   await setting.getByLabel('数据库密码').fill(password);
-  await setting.getByLabel('llama-server.exe').fill(llama);
-  await setting.getByLabel('Qwen3-Embedding GGUF').fill(resolve('.cache/knowledge-models/Qwen3-Embedding-0.6B-Q8_0.gguf'));
+  await setting.getByLabel('llama-server.exe').fill(llamaPath);
+  await setting.getByLabel('Qwen3-Embedding GGUF').fill(embeddingPath);
   await setting.getByRole('button',{name:'保存配置'}).click();
   await page.getByText('配置已保存，凭据已加密。').waitFor();
   assert.equal(await setting.getByLabel('数据库密码').inputValue(),'');

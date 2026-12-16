@@ -2,6 +2,8 @@
 
 知识库依赖本机 PostgreSQL/pgvector、文档解析服务和可选的本地模型。普通聊天、插画和桌宠可独立运行。
 
+Windows 原生部署、备份导入及回退见[原生知识库部署与恢复](KNOWLEDGE-WINDOWS.md)。本页的 Compose 步骤继续适用于 Docker 部署。
+
 ## 启动数据库和解析器
 
 安装并启动 Docker Desktop。在项目目录生成自己的数据库密码并启动服务。
@@ -41,7 +43,7 @@ docker compose -f deploy/knowledge/compose.yaml up -d --build
 
 ### 复现检索评测
 
-使用隔离的 pgvector 测试数据库。在项目根目录设置 `DRAGON_RAG_LLAMA_SERVER` 为本机 `llama-server.exe`，可通过 `DRAGON_RAG_PG_PORT` 覆盖测试端口 55438。测试凭据由本地 `.cache/knowledge-test-secret` 读取。
+使用隔离的 pgvector 测试数据库。脚本默认从源码目录同级的 `DragonAgent-Knowledge` 加载模型和 `llama.cpp`。资源在其他位置时设置 `DRAGON_RAG_HOME`，也可通过 `DRAGON_RAG_LLAMA_SERVER` 单独覆盖推理程序路径。`DRAGON_RAG_PG_PORT` 可覆盖测试端口 55438，测试凭据从本地 `.cache/knowledge-test-secret` 读取。
 
 ```powershell
 node --import tsx scripts/knowledge090-eval.mjs
