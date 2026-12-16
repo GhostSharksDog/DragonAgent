@@ -246,7 +246,8 @@ export function ExecutionInspector({ session, act }: { session: AgentSession; ac
   };
   return <details className="knowledge-card execution-log" onToggle={event => { if (event.currentTarget.open && !events) refresh(); }}>
     <summary>执行记录</summary>
-    {session.backend === 'dragon' && !session.collaboration?.enabled && ['paused','interrupted'].includes(session.status) &&
+    {(session.collaboration?.enabled ? Boolean(session.collaborationState?.resumeStage) : session.backend === 'dragon') &&
+      ['paused','interrupted'].includes(session.status) &&
       <button onClick={() => void act({ type: 'execution.resume', id: session.id, commandId: crypto.randomUUID() }).catch(reason => setError(String(reason)))}>从检查点继续</button>}
     <button onClick={refresh}>刷新</button>
     {error && <p role="alert">{error}</p>}

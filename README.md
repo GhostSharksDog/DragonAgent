@@ -1,6 +1,6 @@
-# DragonAgent 0.9.0
+# DragonAgent
 
-银白龙娘主题的 Windows 桌面 Agent 工作台。图形界面使用 Electron + React，Agent 执行循环、工具注册、审批、预算、摘要和恢复由仓库内的自研 TypeScript 内核 `packages/agent-core` 完成；本仓库不依赖 DSH SDK 或第三方 Agent 框架。
+银白龙娘主题的 Windows 桌面 Agent 工作台。1.0 候选版使用 Python LangGraph 调度普通 Agent、计划模式、双模型协作、子 Agent 和 RAG，使用 TypeScript 处理工具、权限、模型协议、预算、事件记录与安全隔离。插画助手和旧桌宠工坊继续复用独立 TypeScript 内核。见 [LangGraph 构建与恢复](docs/LANGGRAPH-WINDOWS.md)。
 
 0.9.0 源码位于 `codex/dragonagent-0.9.0` 分支。本机固定启动目录已更新。Windows 安装包、便携 ZIP 和 SHA256 由构建脚本生成。
 

@@ -54,6 +54,7 @@ export type AgentStatus = 'queued' | 'running' | 'waiting' | 'completed' | 'canc
 export type TaskCheck = {kind:'tool-success';callId:string;toolName:string} | {kind:'command-exit';callId:string;exitCode:number} | {kind:'artifact-exists';callId:string;path:string} | {kind:'manual';description:string};
 export interface TaskStep { dependsOn?:string[];checks?:TaskCheck[]; id:string; title:string; status:'pending'|'running'|'awaiting-verification'|'completed'; evidenceRefs:string[] }
 export interface AgentRecord {
+  roundId?: string;
   phase?: import('./execution-state.js').ExecutionPhase;
   budget?: import('./supervision.js').BudgetSnapshot;
   inbox?: string[];
@@ -124,5 +125,15 @@ export interface RuntimeOptions {
   lazyTools?: boolean;
   toolFilter?(tool: ToolSchema, agent: AgentRecord): boolean;
   estimateCost?(profileId: string, usage: Usage): number | undefined;
+  /** Desktop orchestration can schedule the same host-controlled execution steps. */
+  scheduler?: AgentScheduler;
 }
+export type AgentStage = 'context' | 'model' | 'tools' | 'evidence';
+export type AgentStep = { route: AgentStage | 'done'; seq: number };
+export type AgentScheduler = (input: {
+  agent: Readonly<AgentRecord>;
+  concurrency: number;
+  signal: AbortSignal;
+  step(stage: AgentStage): Promise<AgentStep>;
+}) => Promise<void>;
 export class BudgetExceeded extends Error { constructor(message = '任务树已达到模型请求预算，请确认后继续。') { super(message); this.name = 'BudgetExceeded'; } }

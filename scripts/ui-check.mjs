@@ -134,10 +134,21 @@ try {
   await page.evaluate(id=>window.dragon.action({type:'pet.chat.bind',id,pinned:true}),session);
   const command = { type: 'session.send', id: session, text: '协作验收：分派两个子任务。', commandId: 'dual-window-idempotency' };
   await Promise.all([page.evaluate(a => window.dragon.action(a), command), bubble.evaluate(a => window.dragon.action(a), command)]);
+  const approvedCards = new Set();
   for (let i = 0; i < 2; i++) {
-    await page.getByRole('button', { name: '批准本次操作', exact: true }).waitFor({ timeout: 30000 });
-    assert((await page.locator('.approval-card h3').last().innerText()).includes('子任务'));
-    await page.getByRole('button', { name: '批准本次操作', exact: true }).click();
+    let next;
+    for (const deadline = Date.now() + 30000; Date.now() < deadline && !next;) {
+      const state = await page.evaluate(() => window.dragon.snapshot());
+      next = state.sessions.find(s => s.id === session)?.pending.find(card => card.kind === 'approval' && !approvedCards.has(card.id));
+      if (!next) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert(next, '缺少新的子任务审批');
+    const { id: requestId, title } = next;
+    approvedCards.add(requestId);
+    assert(title.includes('子任务'));
+    const card = page.getByRole('region', { name: title, exact: true });
+    await card.getByRole('button', { name: '批准本次操作', exact: true }).click({ timeout: 30000 });
+    await card.waitFor({ state: 'hidden', timeout: 30000 });
   }
   let result;
   for (const deadline = Date.now() + 30000; Date.now() < deadline;) {

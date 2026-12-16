@@ -11,6 +11,7 @@ export interface ChatAttachment { id: string; kind: 'file' | 'chat'; name: strin
 export interface DroppedFile { path?: string; name: string; mime?: string; data?: Uint8Array }
 export type RunStatus = 'idle' | 'running' | 'waiting' | 'stopping' | 'completed' | 'cancelled' | 'error' | 'interrupted' | 'paused';
 export interface AgentTask {
+  roundId?: string;
   id: string;
   parentId?: string;
   runId: string;

@@ -1,8 +1,8 @@
 {
   "name": "dragon-agent",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "银白龙娘 · TypeScript 桌面 Agent 工作台",
+  "description": "银白龙娘 · Python LangGraph 与 TypeScript 桌面 Agent 工作台",
   "main": "dist/main/index.cjs",
   "type": "module",
   "scripts": {
@@ -20,6 +20,7 @@
     "test:reasoning": "node scripts/reasoning-check.mjs",
     "test:context-bar": "node scripts/context-bar-check.mjs",
     "test:planning": "node scripts/planning-ui-check.mjs",
+    "test:langgraph": "node --import tsx scripts/langgraph-check.mjs",
     "test:media": "tsx scripts/media-check.ts",
     "test:appearance": "node scripts/appearance-check.mjs",
     "test:model-switch": "node scripts/model-switch-check.mjs",
@@ -70,7 +71,7 @@
     "appId": "local.dragonagent.desktop",
     "productName": "DragonAgent",
     "directories": {
-      "output": "release/0.9.0"
+      "output": "release/1.0.0"
     },
     "files": [
       "dist/**/*",

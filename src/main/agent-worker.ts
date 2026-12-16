@@ -5,18 +5,20 @@ import { registerBasicTools } from './basic-tools';
 import { randomUUID, createHash } from 'node:crypto';
 import path from 'node:path';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { AgentRuntime, HttpModelAdapter, McpManager, ToolRegistry, type AgentRecord, type ToolContext } from '../../packages/agent-core/src';
+import { AgentRuntime, HttpModelAdapter, McpManager, ToolRegistry, type AgentRecord, type AgentStage, type ToolContext } from '../../packages/agent-core/src';
 import { SqliteSessionStore } from '../../packages/agent-core/src/sqlite-store';
 import { registerDeepSeekSearch } from './deepseek-search';
 import { canonicalArguments } from '../../packages/agent-core/src/execution-state';
 import { commandStdioIsolation } from './command-sandbox';
 import { knowledgeReads } from './knowledge/tools';
 import { tokenCost } from '../shared/token-pricing';
+import { GraphProcess } from './graph-process';
 const port = (process as any).parentPort;
 const send = (value: unknown) => port.postMessage(value);
 let engine: AgentRuntime, store: SqliteSessionStore, mcp: McpManager, registry: ToolRegistry;
 let stateHome = '';
 let archiveTimer: ReturnType<typeof setInterval> | undefined;
+let graph: GraphProcess | undefined;
 function checkpointPath(sessionId: string, checkpoint: string) {
   if(!/^[a-zA-Z0-9_-]+$/.test(sessionId)||!/^[a-zA-Z0-9_-]+$/.test(checkpoint))throw Error('无效上下文版本');
   return path.join(stateHome,'contexts',sessionId,`${checkpoint}.json`);
@@ -37,18 +39,36 @@ function host(kind: string, agent: AgentRecord, params: unknown, signal: AbortSi
     send({ request: id, kind, agent, params });
   });
 }
+async function interaction(kind: 'approval' | 'question', agent: AgentRecord, params: unknown, signal: AbortSignal) {
+  if (!graph) return host(kind, agent, params, signal);
+  let answer: unknown;
+  let answered = false;
+  await graph.run('interaction.wait', { thread: `${agent.sessionId}:${agent.runId}:input:${randomUUID()}` },
+    async (method, _params, inputSignal) => {
+      if (method !== 'interaction.answer' || answered) throw Error('审批或提问已处理。');
+      answered = true;
+      answer = await host(kind, agent, params, inputSignal);
+      return 'handled';
+    }, signal);
+  if (!answered) throw Error('未收到审批或提问结果。');
+  return answer;
+}
 function context(agent: AgentRecord, signal: AbortSignal, callId?:string): ToolContext {
   return { agent, signal, callId, approve: async (title, details) => {
     const id=randomUUID(),meta={agentId:agent.id,sessionId:agent.sessionId,runId:agent.runId,time:Date.now()};
     await store.append({...meta,type:'approval.requested',id,title,details});
-    const allowed=await host('approval',agent,{id,title,details,callId},signal)===true&&!signal.aborted;
+    const allowed=await interaction('approval',agent,{id,title,details,callId},signal)===true&&!signal.aborted;
     await store.append({...meta,time:Date.now(),type:'approval.resolved',id,allowed}); return allowed;
-  }, question: questions => host('question', agent, { questions }, signal) };
+  }, question: async questions => await interaction('question', agent, { questions }, signal) as Record<string,string> };
 }
 async function dispatch(method: string, args: any) {
   if (method === 'init') {
     stateHome = args.home;
     registry = new ToolRegistry(); store = new SqliteSessionStore(path.join(args.home, 'agent-core.db'));
+    if (args.graphEnabled === true) {
+      graph = new GraphProcess(path.join(stateHome, 'graph-state.db'), path.join(__dirname, '..', 'runtime', 'langgraph'));
+      await graph.ping();
+    }
     archiveTimer = setInterval(() => { void store.archive().catch(error => console.warn('执行日志归档失败', error)); }, 60_000);
     archiveTimer.unref();
     for (const d of args.definitions) registry.register({ name: d.name, description: d.description, parameters: d.inputSchema, planSafe: knowledgeReads.has(d.name) || ['pet_files_list','pet_files_read','pet_files_search','pet_task_scope','pet_attachment_read','pet_memory_read'].includes(d.name), parallelSafe: d.name.startsWith('pet_files_') && ['list','read','search'].some(s=>d.name.endsWith('_'+s)), approval: 'managed', effect: knowledgeReads.has(d.name) || d.name.startsWith('pet_files_') && ['list', 'read', 'search'].some(s => d.name.endsWith(`_${s}`)) || d.name === 'pet_task_scope' || d.name === 'pet_attachment_read' || d.name==='pet_memory_read' ? 'read' : 'unknown', execute: async (input, ctx) => {
@@ -63,12 +83,36 @@ async function dispatch(method: string, args: any) {
       await host('plan',ctx.agent,args,ctx.signal);return {text:'计划已保存；等待用户确认，不执行任何修改。'};
     }});
     engine = new AgentRuntime({
+      scheduler: graph ? async ({ agent, concurrency, signal, step }) => {
+        const attempt = new AbortController();
+        const combined = AbortSignal.any([signal, attempt.signal]);
+        const thread = [agent.sessionId, agent.runId, agent.id, randomUUID()].join(':');
+        let active: Promise<unknown> | undefined;
+        try {
+          await graph!.run('agent.run', { thread, children_group: agent.parentId ? `${agent.sessionId}:${agent.runId}:${agent.roundId ?? 'root'}` : undefined, concurrency }, (method) => {
+            const stage = method.slice('agent.'.length) as AgentStage;
+            if (!['agent.context', 'agent.model', 'agent.tools', 'agent.evidence'].includes(method)) throw Error('未知编排节点。');
+            if (active) throw Error('编排节点仍在运行。');
+            const task = step(stage).finally(() => { if (active === task) active = undefined; });
+            active = task;
+            return task;
+          }, combined);
+        } catch (error) {
+        if ((error as Error).name === 'WorkerInterrupted' && !signal.aborted) {
+            engine.cancel(agent.sessionId, agent.parentId ? agent.id : undefined);
+          }
+          throw error;
+        } finally {
+          attempt.abort();
+          await active?.catch(() => undefined);
+        }
+      } : undefined,
       estimateCost: (id, usage) => {
         const profile = args.profiles.find((value: import('../shared/contracts').ModelProfile) => value.id === id);
         if (!profile || profile.pricing && profile.pricing.currency !== 'USD') return undefined;
         return tokenCost(profile, { ...usage, reported: true, cacheRead: usage.cacheRead ?? 0 })?.high;
       },
-      lazyTools:true, toolFilter:(tool,agent)=>tool.name!=='plan_submit'||agent.grant.mode==='plan'&&!agent.parentId, profiles: () => args.profiles, key: async id => args.keys[id], store, tools: registry, adapter: new HttpModelAdapter(), event: event => { if (event.type === 'agent') send({ event: 'core', data: { ...event, agent: { ...event.agent, messages: [] } } }); else send({ event: 'core', data: event }); }, approve: (agent, request, signal) => host('approval', agent, request, signal), question: (agent, questions, signal) => host('question', agent, { questions }, signal) });
+      lazyTools:true, toolFilter:(tool,agent)=>tool.name!=='plan_submit'||agent.grant.mode==='plan'&&!agent.parentId, profiles: () => args.profiles, key: async id => args.keys[id], store, tools: registry, adapter: new HttpModelAdapter(), event: event => { if (event.type === 'agent') send({ event: 'core', data: { ...event, agent: { ...event.agent, messages: [] } } }); else send({ event: 'core', data: event }); }, approve: async (agent, request, signal) => await interaction('approval', agent, request, signal) === true, question: async (agent, questions, signal) => await interaction('question', agent, { questions }, signal) as Record<string,string> });
     registerBasicTools(registry); registerVision(registry,args.profiles); registerWebRead(registry);
     registerDeepSeekSearch(registry,args.profiles,args.selectedProfile,id=>args.keys[id]);
     mcp = new McpManager(registry, status => send({ event: 'mcp', data: status }), args.home, undefined,
@@ -77,13 +121,24 @@ async function dispatch(method: string, args: any) {
   }
   if (method === 'run') { try{await checkpoint(args.sessionId,args.runId);}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;} return engine.run(args); }
   if (method === 'ping') return true;
+  if (method === 'roundStatus' || method === 'roundUsage') {
+    const agents = (await store.listAgents(args.sessionId)).filter(agent =>
+      agent.runId === args.runId && agent.roundId === args.roundId);
+    return method === 'roundStatus'
+      ? agents.find(agent => agent.id === args.sessionId)?.status ?? null
+      : agents.reduce((total, agent) => total + agent.requests, 0);
+  }
   if (method === 'events') return store.history(args.sessionId,200);
   if (method === 'reconcile') {
     if (args.outcome !== 'verified-applied' && args.outcome !== 'verified-not-applied') throw new Error('无效的核对结果。');
     await store.reconcile(args.sessionId, args.runId, args.agentId, args.callId, args.outcome);
     return true;
   }
-  if (method === 'delete') { await store.deleteSession(args.sessionId); return true; }
+  if (method === 'delete') {
+    await graph?.run('state.delete', { thread: args.sessionId }, async () => undefined, AbortSignal.timeout(15000));
+    await store.deleteSession(args.sessionId);
+    return true;
+  }
   if (method === 'checkpoint') { await checkpoint(args.sessionId,args.checkpoint); return true; }
   if (method === 'restore') {
     const saved=JSON.parse(await readFile(checkpointPath(args.sessionId,args.checkpoint),'utf8'));
@@ -137,7 +192,7 @@ async function dispatch(method: string, args: any) {
     return result;
   }
   if (method === 'unbind') { external.get(args.id)?.controller.abort(); external.delete(args.id); return true; }
-  if (method === 'dispose') { clearInterval(archiveTimer); await engine?.dispose(); await mcp?.dispose(); store?.close(); return true; }
+  if (method === 'dispose') { clearInterval(archiveTimer); await engine?.dispose(); graph?.dispose(); await mcp?.dispose(); store?.close(); return true; }
   throw new Error('未知内核操作。');
 }
 port.on('message', async ({ data }: any) => {

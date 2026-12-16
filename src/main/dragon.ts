@@ -1,5 +1,7 @@
 import { PLAN_PROMPT } from '../shared/planning';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { GraphProcess } from './graph-process';
 import type { AgentBackend, AgentSession, AppSettings, BackendHooks, BackendState, McpStatus, AgentTask } from '../shared/contracts';
 import type { AgentEvent, AgentRecord, Grant } from '../../packages/agent-core/src';
 import type { DynamicTool, ToolOutput } from '../pet/shared/tools';
@@ -27,6 +29,12 @@ export class DragonBackend implements AgentBackend, ToolBridge {
   async checkpoint(sessionId: string, checkpoint: string) { await this.start(); await this.rpc('checkpoint',{sessionId,checkpoint}); }
   async restore(sessionId: string, checkpoint: string) { await this.start(); await this.rpc('restore',{sessionId,checkpoint}); }
   async executionEvents(sessionId: string) { await this.start(); return this.rpc('events', { sessionId }); }
+  async roundStatus(sessionId: string, runId: string, roundId: string) {
+    await this.start(); return this.rpc('roundStatus', { sessionId, runId, roundId });
+  }
+  async roundUsage(sessionId: string, runId: string, roundId: string): Promise<number> {
+    await this.start(); return this.rpc('roundUsage', { sessionId, runId, roundId });
+  }
   async reconcileExecution(input: { sessionId: string; runId: string; agentId: string; callId: string; outcome: string }) {
     await this.start();
     return this.rpc('reconcile', input);
@@ -50,7 +58,8 @@ export class DragonBackend implements AgentBackend, ToolBridge {
       await ready; const settings = this.options.settings(), keys: Record<string, string> = {};
       for (const p of settings.profiles) keys[p.id] = await this.options.key(`profile:${p.id}`);
       const mcp = await Promise.all(settings.mcp.map(async s => ({ ...s, key: await this.options.key(`mcp:${s.id}`) })));
-      await this.rpc('init', { home: this.options.home, definitions: this.options.definitions(), profiles: settings.profiles, selectedProfile: settings.selectedProfile, keys, mcp });
+      const graphEnabled = GraphProcess.enabled(path.join(path.dirname(this.options.workerPath), '..', 'runtime', 'langgraph'));
+      await this.rpc('init', { home: this.options.home, definitions: this.options.definitions(), profiles: settings.profiles, selectedProfile: settings.selectedProfile, keys, mcp, graphEnabled });
       this.lastHeartbeat = Date.now();
       this.heartbeat = setInterval(() => {
         if (worker !== this.worker) return;
@@ -62,7 +71,7 @@ export class DragonBackend implements AgentBackend, ToolBridge {
         void this.rpc('ping', {}, 5000).then(() => { if (worker === this.worker) this.lastHeartbeat = Date.now(); }, () => {});
       }, 5000);
       this.heartbeat.unref();
-      this.ready = true; this.options.state({ state: 'ready', message: 'Dragon 自研内核已就绪' });
+      this.ready = true; this.options.state({ state: 'ready', message: graphEnabled ? 'Dragon LangGraph 编排已就绪' : 'Dragon 自研内核已就绪' });
     } catch (error) { this.failed(error as Error); worker.kill(); throw error; }
   }
   private failed(error: Error) { error.name = 'WorkerInterrupted'; clearInterval(this.heartbeat); this.ready = false; this.worker = null; for (const p of this.requests.values()) { clearTimeout(p.timer); p.reject(error); } this.requests.clear(); for (const c of this.incoming.values()) c.abort(); this.incoming.clear(); this.options.state({ state: 'error', message: sanitizeDiagnostic(error.message) }); }
@@ -90,7 +99,7 @@ export class DragonBackend implements AgentBackend, ToolBridge {
     }
     if (message.event !== 'core') return;
     const e = message.data as AgentEvent, b = this.bindings.get(e.sessionId); if (!b || b.session.runId !== e.runId) return;
-    if (e.type === 'agent') { const a = e.agent; this.options.agent(e.sessionId, { id: a.id, parentId: a.parentId, runId: a.runId, title: a.title, goal:a.goal, steps:a.steps, status: a.status, profileId: a.profileId, result: a.result, error: a.error, requests: a.requests, usage: a.usage }); }
+    if (e.type === 'agent') { const a = e.agent; this.options.agent(e.sessionId, { id: a.id, parentId: a.parentId, runId: a.runId, roundId: a.roundId, title: a.title, goal:a.goal, steps:a.steps, status: a.status, profileId: a.profileId, result: a.result, error: a.error, requests: a.requests, usage: a.usage }); }
     if (b.signal.aborted) return;
     if (e.type === 'request') b.hooks.attempt?.(e.attempt,e.agentId);
     if (e.type === 'text' && e.agentId === e.sessionId) b.hooks.text(e.text);
@@ -100,7 +109,7 @@ export class DragonBackend implements AgentBackend, ToolBridge {
     if (e.type === 'compacted') b.hooks.notice('上下文已压缩；完整原始记录保存在本地。');
     if (e.type === 'notice') b.hooks.notice(e.text);
   }
-  async run(session: AgentSession, prompt: string, hooks: BackendHooks, signal: AbortSignal, limits?: AppSettings['limits'], resume = false) {
+  async run(session: AgentSession, prompt: string, hooks: BackendHooks, signal: AbortSignal, limits?: AppSettings['limits'], resume = false, roundId?: string) {
     const profile = this.options.settings().profiles.find(value => value.id === session.profileId);
     const service = profile ? knowledgeService(profile.baseUrl) : '';
     const materialScopes = (await Promise.all((session.knowledgeIds ?? []).map(async id =>
@@ -110,8 +119,9 @@ export class DragonBackend implements AgentBackend, ToolBridge {
     const cancel = () => { void this.cancel(session).catch(() => undefined); }; signal.addEventListener('abort', cancel, { once: true });
     try {
       const effort = ['none','low','high','max'].includes(session.reasoningEffort ?? '') ? session.reasoningEffort : undefined;
-      const result = await this.rpc('run', { sessionId: session.id, runId: session.runId, profileId: session.profileId, prompt, resume, goal:session.plans?.find(p=>p.execution?.runId===session.runId)?.plan.goal??(session.collaborationState?.stage==='executing'?session.collaborationState.plan?.goal:undefined), steps:session.plans?.find(p=>p.execution?.runId===session.runId)?.plan.steps.map(step=>({id:step.id,title:step.title,dependsOn:step.dependsOn,status:'pending',evidenceRefs:[],checks:step.checks.map(description=>({kind:'manual',description}))}))??(session.collaborationState?.stage==='executing'?session.collaborationState.plan?.steps.map(step=>({id:step.id,title:step.title,dependsOn:step.dependsOn,status:'pending',evidenceRefs:[],checks:step.checks.map(description=>({kind:'manual',description}))})):undefined), system: assistantPrompt(this.options.settings().assistant) + (session.mode==='plan'?'\n'+PLAN_PROMPT:'\n当前为执行模式；先前计划模式的限制已结束，按照用户确认的计划及当前权限执行。') + `\n当前权限等级：${session.permissionMode ?? 'ask'}。auto 自动批准已授权范围内的操作，full 允许其他目录和网站。`, grant: { ...sessionGrant(session), materialScopes }, limits: limits ?? this.options.settings().limits, compact: prompt === '/compact', reasoningEffort: effort }, 0);
+      const result = await this.rpc('run', { sessionId: session.id, runId: session.runId, roundId, profileId: session.profileId, prompt, resume, goal:session.plans?.find(p=>p.execution?.runId===session.runId)?.plan.goal??(session.collaborationState?.stage==='executing'?session.collaborationState.plan?.goal:undefined), steps:session.plans?.find(p=>p.execution?.runId===session.runId)?.plan.steps.map(step=>({id:step.id,title:step.title,dependsOn:step.dependsOn,status:'pending',evidenceRefs:[],checks:step.checks.map(description=>({kind:'manual',description}))}))??(session.collaborationState?.stage==='executing'?session.collaborationState.plan?.steps.map(step=>({id:step.id,title:step.title,dependsOn:step.dependsOn,status:'pending',evidenceRefs:[],checks:step.checks.map(description=>({kind:'manual',description}))})):undefined), system: assistantPrompt(this.options.settings().assistant) + (session.mode==='plan'?'\n'+PLAN_PROMPT:'\n当前为执行模式；先前计划模式的限制已结束，按照用户确认的计划及当前权限执行。') + `\n当前权限等级：${session.permissionMode ?? 'ask'}。auto 自动批准已授权范围内的操作，full 允许其他目录和网站。`, grant: { ...sessionGrant(session), materialScopes }, limits: limits ?? this.options.settings().limits, compact: prompt === '/compact', reasoningEffort: effort }, 0);
       if (result.status === 'paused') { const error = new Error(result.error ?? '达到调用预算'); error.name = 'BudgetExceeded'; throw error; }
+      if (result.status === 'interrupted') throw Object.assign(Error(result.error ?? '编排已中断。'), { name: 'WorkerInterrupted' });
       if (result.status === 'error') throw new Error(result.error ?? 'Agent 执行失败。');
     } finally { signal.removeEventListener('abort', cancel); this.bindings.delete(session.id); }
   }

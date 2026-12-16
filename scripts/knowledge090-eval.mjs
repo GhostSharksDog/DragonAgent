@@ -4,6 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { KnowledgeManager } from '../src/main/knowledge/manager.ts';
+import { GraphProcess } from '../src/main/graph-process.ts';
 import { DEFAULT_KNOWLEDGE } from '../src/shared/knowledge.ts';
 import { assistantPath, embeddingPath, llamaPath, rerankerPath } from './knowledge-model-paths.mjs';
 
@@ -18,7 +19,11 @@ const settings = {
   llamaPath, embeddingPath, assistantPath:DRAGON_RAG_EVAL_DEEP === '1' ? assistantPath : '',
 };
 const password = (await readFile('.cache/knowledge-test-secret','utf8')).trim();
-const manager = new KnowledgeManager({ config:()=>settings, secret:async()=>password });
+const graph = process.env.DRAGON_EXPERIMENTAL_LANGGRAPH === '1'
+  ? new GraphProcess(resolve(`.cache/knowledge-graph-evaluation-${process.pid}.db`)) : undefined;
+const manager = new KnowledgeManager({ graph, config:()=>settings, secret:async()=>password });
+const compare = graph && process.env.DRAGON_RAG_COMPARE === '1'
+  ? new KnowledgeManager({ config:()=>settings, secret:async()=>password }) : undefined;
 const limit = Math.max(1,Number(DRAGON_RAG_EVAL_LIMIT) || cases.length);
 const selected = useReranker ? cases.filter(test => test.category==='multihop').slice(0,limit) : cases.slice(0,limit);
 const files = [...new Set(selected.flatMap(test => test.evidence.map(item => item.file)))];
@@ -63,16 +68,18 @@ try {
     const samples = [];
     for (const { question,evidence,category } of selected) {
       const row = await manager.search([lib],question,depth,'',AbortSignal.timeout(150000),mode);
+      const baseline = await compare?.search([lib],question,depth,'',AbortSignal.timeout(150000),mode);
       const matched = row.hits.map(hit => evidence.flatMap(({file,anchor},index) =>
         fileFor.get(hit.sourceId) === resolve(corpus,file) && hit.text.includes(anchor) ? [index] : []));
       const recall = count => new Set(matched.slice(0,count).flat()).size / Math.max(1,evidence.length);
       const first = matched.findIndex(item=>item.length)+1;
       const relevance = matched.map(item=>item.length>0?1:0);
       const discounted = values=>values.slice(0,10).reduce((sum,value,index)=>sum+value/Math.log2(index+2),0);
-      samples.push({ question, category, latencyMs:row.durationMs, recall5:recall(5), recall10:recall(10),
+      samples.push({ question, category, latencyMs:row.durationMs, baselineLatencyMs:baseline?.durationMs,
+        sameRanking:baseline && baseline.hits.map(hit=>hit.id).join()===row.hits.map(hit=>hit.id).join(), recall5:recall(5), recall10:recall(10),
         ndcg10: discounted(relevance) / Math.max(1,discounted(Array(Math.min(10,evidence.length)).fill(1))),
         all10:recall(10)===1, reciprocal:first ? 1/first : 0, returned:row.hits.length, rounds:row.trace.rounds.length,
-        scorer:row.trace.scorer, notice:row.notice });
+      scorer:row.trace.scorer, notice:row.notice });
     }
     const describe = set => {
       const mean = field => set.reduce((sum,row)=>sum+Number(row[field]),0)/Math.max(1,set.length);
@@ -99,10 +106,12 @@ try {
   } : undefined;
   const file = useReranker ? 'knowledge090-rerank.json' : DRAGON_RAG_EVAL_DEEP === '1' ? 'knowledge090-deep.json'
     : DRAGON_RAG_EVAL_FAST === '1' ? 'knowledge090-quick.json' : 'knowledge090-eval.json';
-  await writeFile('test-results/'+file,
+  await writeFile('test-results/'+(graph ? 'graph-' : '')+file,
     JSON.stringify({ files:listed.length, documents:sourceDigests, scope:DRAGON_RAG_EVAL_FAST === '1' ? 'excerpts' : 'full', caseCount:selected.length, elapsedIndex,
       evaluatorRssBytes:process.memoryUsage().rss, gate, results },null,2));
 } finally {
   if (lib) await manager.removeLibrary(lib).catch(()=>undefined);
   await manager.close();
+  await compare?.close();
+  graph?.dispose();
 }

@@ -10,6 +10,9 @@ import { promisify } from 'node:util';
 import { DEFAULT_KNOWLEDGE, type KnowledgeIndexStatus, type KnowledgeLibrary, type KnowledgeMemory, type KnowledgeSettings, type KnowledgeSource } from '../../shared/knowledge';
 import { LocalKnowledgeModels, type KnowledgeInference } from './models';
 import { chunkSource, indexable, keywords, loadIndexFile, parseSource, secretName } from './documents';
+import type { GraphProcess } from '../graph-process';
+import { graphRetrieval } from './graph-retrieval';
+type RetrievalPorts = ConstructorParameters<typeof RetrievalPipeline>[0];
 
 const git = promisify(execFile);
 const parserVersion = 'dragon-rag/1';
@@ -34,6 +37,7 @@ export class KnowledgeManager {
     config(): KnowledgeSettings | undefined;
     secret(id: string): Promise<string>;
     onChange?(): void;
+    graph?: GraphProcess;
   }, models?: KnowledgeInference) {
     this.models = models ?? new LocalKnowledgeModels(() => this.settings);
   }
@@ -305,7 +309,7 @@ export class KnowledgeManager {
       await this.checkSignature(library);
       return this.embed(library.provider,texts,signal,true);
     });
-    const pipeline = new RetrievalPipeline({ retriever, tokenize: keywords, bridgeTokens,
+    const ports: RetrievalPorts = { retriever, tokenize: keywords, bridgeTokens,
       rerank: this.settings.rerankerPath && this.models.rerank ? async (question, candidates, signal) => {
         const ranks = await this.models.rerank!(question,candidates.map(item => (item.label + '\n' + item.text).slice(0,1400)),signal);
         return ranks.map(index => candidates[index].id);
@@ -320,8 +324,9 @@ export class KnowledgeManager {
           typeof item === 'string' && item.trim() ? [item.trim().slice(0,500)] : []) : [];
         return { queries, hyde: deep && typeof parsed.hyde === 'string' ? parsed.hyde.slice(0,700) : '' };
       },
-    } });
-    return pipeline.search({ query, depth, context, signal, mode, maxHops });
+    } };
+    const request = { query, depth, context, signal, mode, maxHops };
+    return this.host.graph ? graphRetrieval(this.host.graph, request, ports) : new RetrievalPipeline(ports).search(request);
   }
 
   async read(ids: string[], chunkId: string, parent: boolean) {

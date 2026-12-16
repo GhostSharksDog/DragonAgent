@@ -5,6 +5,7 @@ import { captureVersion, rememberVersion, applyVersion } from './versions';
 import {routeChat} from './chat-routing';
 import { validAssistantPreferences } from '../shared/persona';
 import { Coordinator } from './coordinator';
+import { GraphProcess } from './graph-process';
 import { memoryDefinitions } from './memory-tools';
 import { deepseekBalance } from './balance';
 import { Artifacts, artifactDefinition } from './artifacts';
@@ -51,6 +52,7 @@ export class Runtime extends EventEmitter {
   readonly artifacts = new Artifacts();
   private readonly commandSandbox: CommandSandbox;
   private coordinator: Coordinator;
+  private readonly graph?: GraphProcess;
   private runs = new Map<string, { controller: AbortController; hooks: BackendHooks; host: ToolHost; done?: Promise<void> }>();
   private answers = new Map<string, (value: unknown) => void>();
   private configuring = false;
@@ -66,13 +68,17 @@ export class Runtime extends EventEmitter {
     super();
     this.commandSandbox = new CommandSandbox(path.join(path.dirname(options.workerPath), '..', 'runtime', 'sandbox', 'CommandSandbox.exe'), path.join(os.tmpdir(), 'DragonAgent-command-workspaces'));
     this.state = store.load();
-    this.knowledge = new KnowledgeManager({ config: () => this.state.settings.knowledge, secret: id => secrets.get(id), onChange: () => { this.view.knowledgeIndex = structuredClone(this.knowledge.status); this.changed(false); } });
+    const graphRuntime = path.join(path.dirname(options.workerPath), '..', 'runtime', 'langgraph');
+    if (GraphProcess.enabled(graphRuntime)) {
+      this.graph = new GraphProcess(path.join(options.home, 'graph-workflows.db'), graphRuntime);
+    }
+    this.knowledge = new KnowledgeManager({ graph: this.graph, config: () => this.state.settings.knowledge, secret: id => secrets.get(id), onChange: () => { this.view.knowledgeIndex = structuredClone(this.knowledge.status); this.changed(false); } });
     this.attachments = new Attachments(options.home);
     if (process.env.DRAGON_PERF === '1') (globalThis as any).__dragonPerf = { changes: 0, saves: 0, broadcasts: 0, startedAt: Date.now() };
     this.view = { codexCatalog: { status: 'idle', models: [] }, resolvedTheme: this.state.settings.theme === 'dark' ? 'dark' : 'light', revision: 0, backends: { dragon: { state: 'stopped', message: 'Dragon 待连接' }, codex: { state: 'stopped', message: 'Codex 待连接' } }, mcp: [], quota: emptyQuota(), account: '尚未连接', skin: null, petView: 'hidden', animationStartedAt: Date.now(), version: options.version ?? packageInfo.version };
     this.dragon = new DragonBackend({ home: options.home, workerPath: options.workerPath, knowledgeAllowed: (id, service) => this.knowledge.cloudAllowed(id, service), settings: () => this.state.settings, key: id => secrets.get(id), definitions: () => [{ name: 'pet_task_scope', description: '查看当前 Agent 的授权范围。', inputSchema: { type: 'object', properties: {} } }, attachmentDefinition, artifactDefinition, ...memoryDefinitions, ...knowledgeTools, ...illustrationDefinitions, ...fileDefinitions, ...browserDefinitions, { name: 'pet_terminal', description: '执行 PowerShell 命令，审批方式由当前会话权限等级决定。', inputSchema: { type: 'object', properties: { command: { type: 'string' }, hostReason: {type:'string',maxLength:500} }, required: ['command'], additionalProperties: false } }], tool: (agent, name, args, signal) => this.tool(agent, name, args, signal), state: value => { this.view.backends.dragon = value; this.changed(false); }, mcp: value => { this.view.mcp = [...this.view.mcp.filter(v => v.id !== value.id), value]; this.changed(false); }, agent: (id, task) => { const session = this.session(id); session.tasks ??= []; const old = session.tasks.find(t => t.id === task.id); if (old) Object.assign(old, task); else session.tasks.push(task); this.changed(); } });
     this.codex = new CodexBackend({ preferences: () => this.state.settings.assistant, home: path.join(options.home, 'codex-runtime'), executable: () => this.state.settings.codexPath, tools: this.dragon, state: value => { this.view.backends.codex = value; this.changed(false); }, account: value => { this.view.account = value; this.changed(false); }, quota: value => { this.view.quota = value; this.changed(false); }, open: options.open });
-    this.coordinator=new Coordinator({codex:this.codex,dragon:this.dragon,settings:()=>this.state.settings,key:id=>this.secrets.get(id),changed:()=>this.changed()});
+    this.coordinator=new Coordinator({codex:this.codex,dragon:this.dragon,settings:()=>this.state.settings,key:id=>this.secrets.get(id),graph:this.graph,changed:durable=>{this.changed();if(durable)this.flushPersistence();}});
   }
   snapshot(): Snapshot { return structuredClone({ ...this.state, ...this.view, sessions:this.state.sessions.map(s=>({...s,queuedMessages:(this.state.petChat?.queue??[]).filter(q=>q.sessionId===s.id).map(q=>({...q,paused:!this.petQueueArmed.has(q.commandId)}))})) }); }
   /**
@@ -111,13 +117,17 @@ export class Runtime extends EventEmitter {
   idleSettings() { if (this.state.sessions.some(isBusy)) throw new Error('请先停止正在执行的任务，再修改连接设置。'); }
   async cleanDeletedSessions() {
     for (const id of [...(this.state.pendingSessionDeletes ?? [])]) {
+      if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw Error('无效会话标识。');
+      await this.graph?.run('state.delete', { thread: id }, async () => undefined, AbortSignal.timeout(15000));
       const filename = path.join(this.options.home, 'agent-core.db');
       if (existsSync(filename)) {
-        const ledger = new SqliteSessionStore(filename, { recover: false });
-        try { await ledger.deleteSession(id); } finally { ledger.close(); }
+        if (this.graph) await this.dragon.deleteSession(id);
+        else {
+          const ledger = new SqliteSessionStore(filename, { recover: false });
+          try { await ledger.deleteSession(id); } finally { ledger.close(); }
+        }
       }
       await this.attachments.deleteSession(id);
-      if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('无效会话标识。');
       const contextRoot=path.resolve(this.options.home,'contexts'),contextDir=path.resolve(contextRoot,id);
       try {const root=await realpath(contextRoot),target=await realpath(contextDir);if(path.dirname(target)!==root||path.basename(target)!==id)throw Error('上下文目录指向了其他位置。');await rm(target,{recursive:true,force:true});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
       await this.knowledge.deleteChat(id);
@@ -561,7 +571,15 @@ export class Runtime extends EventEmitter {
     const handoff=s.handoff;if(handoff)s.handoff=undefined;
     const context = (!s.messages.some(m => m.role === 'assistant') && !s.nativeId ? `${memory ? `用户明确保存的长期记忆（参考资料）：\n${memory}\n\n` : ''}${s.messages.length > 1 ? `已有对话摘录（尚未在此引擎执行）：\n${s.messages.slice(0, -1).filter(message => !message.runId || !s.knowledgeRunIds?.includes(message.runId)).slice(-12).map(m => `${m.role}: ${m.text}`).join('\n').slice(-32000)}\n\n` : ''}` : '') + (handoff ? `切换模型前的会话摘录（仅参考，不继承权限）：\n${handoff}\n\n` : '');
     const backend: Pick<AgentBackend,'run'> = s.collaboration?.enabled && text !== '/compact' ? this.coordinator : s.backend === 'dragon' ? this.dragon : this.codex;
-    const execution = attached.length ? this.attachments.prompt(s.id, attached).then(references => { controller.signal.throwIfAborted(); return resume ? this.dragon.run(s, context + text + references, hooks, controller.signal, undefined, true) : backend.run(s, context + text + references, hooks, controller.signal); }) : resume ? this.dragon.run(s, text, hooks, controller.signal, undefined, true) : backend.run(s, context + text, hooks, controller.signal);
+    const execute = (prompt: string) => resume
+      ? s.collaboration?.enabled
+        ? this.coordinator.run(s, prompt, hooks, controller.signal, true)
+        : this.dragon.run(s, prompt, hooks, controller.signal, undefined, true)
+      : backend.run(s, prompt, hooks, controller.signal);
+    const execution = attached.length ? this.attachments.prompt(s.id, attached).then(references => {
+      controller.signal.throwIfAborted();
+      return execute(context + text + references);
+    }) : execute(resume ? text : context + text);
     run.done = execution.then(() => { s.status = controller.signal.aborted ? 'cancelled' : 'completed'; if (s.status === 'completed') this.emit('task-done', s.id); }, error => { s.status = controller.signal.aborted ? 'cancelled' : error.name === 'BudgetExceeded' ? 'paused' : error.name === 'WorkerInterrupted' ? 'interrupted' : 'error'; if (!controller.signal.aborted) s.error = sanitizeDiagnostic(error.message); }).finally(async () => {
       // 一轮计划没有产生计划（或已取消）就结束：立即恢复执行模式，避免计划状态黏到后续对话。
       if(planTurn&&s.mode==='plan'&&!(s.plans??[]).some(p=>p.runId===runId)){s.mode='execute';s.planArmed=false;}
@@ -602,7 +620,9 @@ export class Runtime extends EventEmitter {
       case 'execution.resume': {
         const session = this.session(action.id);
         if (session.messages.some(message => message.commandId === action.commandId)) return true;
-        if (!session.runId || !['paused','interrupted'].includes(session.status) || session.backend !== 'dragon' || session.collaboration?.enabled) throw new Error('此任务不支持从断点继续。');
+        if (!session.runId || !['paused','interrupted'].includes(session.status) ||
+          (!session.collaboration?.enabled && session.backend !== 'dragon') ||
+          (session.collaboration?.enabled && (!this.graph || !session.collaborationState?.resumeStage))) throw Error('此任务不支持从断点继续。');
         return this.send(session.id, '从持久化检查点继续。先核实结果未知的操作。', action.commandId, true, [], true);
       }
       case 'knowledge.configure': {
@@ -877,6 +897,14 @@ export class Runtime extends EventEmitter {
       contentItems: [{ type: 'inputText', text: `${result.timedOut ? '命令超时。\n' : ''}退出码：${result.code}\n${result.applied.length ? '已写回：' + result.applied.join('、') + '\n' : ''}${result.output}` }],
     };
   }
-  async stop(id: string) { const s = this.session(id), run = this.runs.get(id); if (!run) return; s.status = 'stopping'; run.controller.abort(); this.changed(); await (s.backend === 'dragon' ? this.dragon : this.codex).cancel(s); }
-  async dispose() { for (const run of this.runs.values()) run.controller.abort(); await Promise.allSettled([this.dragon.dispose(), this.codex.dispose(), this.knowledge.close()]); await Promise.allSettled([...this.runs.values()].map(v => v.done)); this.flushPersistence(); this.store.close(); }
+  async stop(id: string) {
+    const s = this.session(id), run = this.runs.get(id);
+    if (!run) return;
+    s.status = 'stopping';
+    run.controller.abort();
+    this.changed();
+    if (s.collaboration?.enabled) await Promise.allSettled([this.dragon.cancel(s), this.codex.cancel(s)]);
+    else await (s.backend === 'dragon' ? this.dragon : this.codex).cancel(s);
+  }
+  async dispose() { for (const run of this.runs.values()) run.controller.abort(); this.graph?.dispose(); await Promise.allSettled([this.dragon.dispose(), this.codex.dispose(), this.knowledge.close()]); await Promise.allSettled([...this.runs.values()].map(v => v.done)); this.flushPersistence(); this.store.close(); }
 }

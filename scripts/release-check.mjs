@@ -27,6 +27,11 @@ for (const file of [
 ]) await verifyFile(file);
 await access(path.join(app, 'dist/runtime/codex/bin/codex.exe'));
 await access(path.join(app, 'dist/runtime/sandbox/CommandSandbox.exe'));
+if (manifest.version === '1.0.0') {
+  for (const file of ['python.exe', 'LICENSE.txt', 'dragon_agent/main.py', 'dragon_agent/retrieval.py']) {
+    await verifyFile(path.join('dist/runtime/langgraph', file));
+  }
+}
 await access(path.join(app, 'node_modules/tree-sitter-wasms/out/tree-sitter-typescript.wasm'));
 await access(path.join(app, 'node_modules/pg/package.json'));
 await access(path.join(app, 'node_modules/pdfjs-dist/legacy/build/pdf.mjs'));

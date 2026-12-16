@@ -46,7 +46,8 @@ await mkdir(home, { recursive: true });
 await mkdir('test-results', { recursive: true });
 const env = { ...process.env, DRAGON_DATA_DIR: home };
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ executablePath: path.resolve('node_modules/electron/dist/electron.exe'), args: ['.'], env, timeout: 45000 });
+const app = await electron.launch({ executablePath: path.resolve(process.env.DRAGON_EXE ?? 'node_modules/electron/dist/electron.exe'),
+  args: process.env.DRAGON_EXE ? [] : ['.'], env, timeout: 45000 });
 const report = { passed: false, checks: [] };
 const errors = [];
 try {
@@ -74,6 +75,9 @@ try {
   await page.locator('.composer textarea').fill('请制定计划：整理工作目录');
   await page.keyboard.press('Enter');
   await waitFor(async () => (await session(id)).plans?.length === 1, '计划提交');
+  if (process.env.DRAGON_EXE || process.env.DRAGON_EXPERIMENTAL_LANGGRAPH === '1') {
+    assert.match((await snap()).backends.dragon.message, /LangGraph/, 'LangGraph 候选版必须实际启用 Python 编排');
+  }
   await page.locator('.conversation .dragon-plan-card').waitFor();
   assert.equal(await page.locator('.plan-banner').count(), 0, '计划不应再占用对话上方的独立摘要条');
   const afterAssistant = await page.locator('.conversation > .timeline-entry').evaluateAll(entries => {

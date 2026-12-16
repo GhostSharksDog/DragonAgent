@@ -10,6 +10,14 @@ const executable = await resolveCodex();
 const vendor = path.dirname(path.dirname(executable));
 const packageInfo = JSON.parse(await readFile(path.join(vendor, 'codex-package.json'), 'utf8'));
 await mkdir('dist/runtime', { recursive: true });
+if (process.env.DRAGON_PACKAGE_LANGGRAPH === '1' || version === '1.0.0') {
+  const runtime = path.resolve('.runtime/langgraph');
+  if (!existsSync(path.join(runtime, 'python.exe'))) throw new Error('请先运行 scripts/prepare-langgraph.ps1。');
+  const locked = await readFile('backend/uv.lock');
+  if (!(await readFile(path.join(runtime, 'uv.lock'))).equals(locked)) throw new Error('Python 运行时依赖与锁文件不一致，请重新准备。');
+  await cp(runtime, 'dist/runtime/langgraph', { recursive: true, filter: source => !/(__pycache__|\.lock$)/.test(source) });
+  await cp('backend/dragon_agent', 'dist/runtime/langgraph/dragon_agent', { recursive: true, filter: source => !source.includes('__pycache__') });
+}
 await cp(vendor, 'dist/runtime/codex', { recursive: true });
 await mkdir('dist/licenses', { recursive: true });
 await cp('node_modules/@modelcontextprotocol/sdk/LICENSE', 'dist/licenses/MCP-SDK-MIT.txt');
